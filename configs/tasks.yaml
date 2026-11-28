@@ -1,0 +1,24 @@
+# Task protocol (proposal section 4.2), frozen at G1 on 2026-11-27 from the pilot (docs/PLAN.md D11).
+# Collection depends on prompt, cond_scale, spawn_biome and episode_max_steps. target_count only
+# enters at labeling time (scripts/make_labels.py), so it can be revisited without recollecting.
+
+episode_max_steps: 1200          # 60 s of game time at 20 Hz; recording continues after the target is reached
+
+tasks:
+  logs:
+    prompt: "chop a tree"
+    target_count: 4               # proposal's target; pilot: 8/12 trials complete
+    cond_scale: 7.0               # pilot: 8/12 complete at 7.0 vs 2/12 at 4.0
+    spawn_biome: forest           # same spawn for both tasks of a world
+  dirt:
+    prompt: "get dirt"
+    target_count: 4               # lowered from 16 (0/12 reached it); pilot: 8/12 trials complete
+    cond_scale: 7.0
+    spawn_biome: forest
+
+worlds:
+  n_seeds: 250                    # one trial per task per world -> 500 trials, <= 600k steps
+  split_fractions: {train: 0.6, val: 0.2, test: 0.2}
+  split_rng_seed: 20261120        # world seeds are assigned to splits before any sample exists
+  pilot_n_seeds: 12               # disjoint from the 250 study worlds: pilot decisions never see val/test worlds
+  pilot_rng_seed: 20261121

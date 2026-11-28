@@ -1,0 +1,58 @@
+# Monitor training and evaluation (docs/PLAN.md D8, D10).
+# Everything here is chosen on val; test is evaluated once, after G2 (scripts/evaluate.py).
+# Override any key from the command line, e.g. --set data_root=data/synthetic encoder=synthetic
+
+run_name: main
+data_root: data
+encoder: mineclip                 # data/features/{encoder}/{task}/{seed}.npy
+splits: configs/splits.json       # frozen; never regenerate
+tasks: configs/tasks.yaml         # task names, targets, episode_max_steps (T_max for t / T_max)
+runs_dir: runs
+
+pca:
+  n_components: 64                # D8: 512 -> 64, fit on train worlds only
+  max_fit_frames: 400000          # row subsample for the PCA fit (train frames only)
+
+# Both monitors use the same history length per variant (non-negotiable: identical inputs).
+# Each model config runs at both lengths, so configs x 2 <= 6 per model.
+history_lengths:
+  latest: 1
+  history: 32                     # 1.6 s at 20 fps
+
+train_stride: 1                   # keep every k-th training window; val/test always use every step
+selection_seed: 0                 # configs are compared with this training seed
+training_seeds: [0, 1, 2]         # the selected config per (model, history) is trained with each
+stopping_k: [1, 2, 3, 5, 10, 20, 40]  # consecutive steps with p >= threshold before stopping; chosen on val
+latency_calls: 200                # single-window calls timed per model and seed
+
+bootstrap:
+  n_boot: 2000
+  seed: 20261125
+  level: 0.95
+
+xgb:
+  device: auto                    # cuda when available
+  params:
+    n_estimators: 2000
+    learning_rate: 0.05
+    subsample: 0.8
+    colsample_bytree: 0.5
+    early_stopping_rounds: 50     # on val log-loss
+  configs:
+    - {max_depth: 4}
+    - {max_depth: 6}
+    - {max_depth: 8, min_child_weight: 5}
+
+tcn:
+  device: auto
+  params:
+    kernel_size: auto             # receptive field of the 3 dilated layers (1, 2, 4) covers H
+    lr: 0.001
+    weight_decay: 0.0001
+    batch_size: 512
+    max_epochs: 30
+    patience: 4                   # early stopping on val BCE
+  configs:
+    - {hidden: 64, dropout: 0.1}
+    - {hidden: 128, dropout: 0.2}
+    - {hidden: 64, dropout: 0.3, lr: 0.0003}

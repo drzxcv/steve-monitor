@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Project-local toolchains (portable JDK 8, etc.)
+.tools/
+
+# Recordings, features, checkpoints, results: regenerable from configs + world seeds
+data/
+runs/
+outputs/
+*.mp4
+
+# Minecraft client logs, which MineStudio writes to logs/ under the working directory
+logs/
+
+# Hugging Face / MineStudio caches if redirected into the repo
+.cache/
+
+# Course feedback contains a grade; kept out of the public repo unless the team decides otherwise
+docs/professor_feedback_post_proposal.txt
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

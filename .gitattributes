@@ -1,0 +1,5 @@
+# Code runs inside WSL2: keep LF endings so bash scripts and Python files work there.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.mp4 binary
