@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from steve_monitor.data import FeatureProjector, build_windows, load_split, window_trial
+from steve_monitor.labels import drop_back_count
 from steve_monitor.synthetic import ACTION_COLUMNS, _directions, simulate_trial
 from conftest import D_SMALL, T_SMALL
 
@@ -36,8 +37,9 @@ def test_synthetic_trials_vary_and_some_never_complete():
     assert 0.12 < never < 0.28
     done = [fc for fc in fcs if fc is not None]
     assert np.std(done) > 50                                   # completion times vary
-    flips = sum(int(np.sum(np.diff(t["label"].astype(int)) == -1)) for t in trials)
-    assert flips > 30                                          # occasional flip-backs
+    drops = sum(drop_back_count(t["target_count"], 16) for t in trials)
+    assert drops > 30                                          # counts occasionally drop back below the target
+    assert all((np.diff(t["label"].astype(int)) >= 0).all() for t in trials)   # labels latch anyway (D6)
 
 
 def test_windows_pad_with_frame_zero_and_align_actions(tiny_root, splits):

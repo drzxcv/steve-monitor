@@ -1,7 +1,8 @@
 """Derive labels from recorded inventories; safe to rerun after changing labels.py.
 
-Adds target_count and label to each trial's steps.npz, and target, first_completion_step and
-label_flips to its meta.json, then prints per-task completion statistics (the pilot's G1 numbers).
+Adds target_count and label (latched at the first completion, PLAN.md D6) to each trial's
+steps.npz, and target, first_completion_step, drop_backs and positive_fraction to its meta.json,
+then prints per-task completion statistics.
 
   python scripts/make_labels.py                  # data/trials
   python scripts/make_labels.py --root data/smoke
@@ -18,7 +19,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from steve_monitor.labels import (  # noqa: E402
-    completion_labels, count_target_items, first_completion_step, label_flip_count,
+    completion_labels, count_target_items, drop_back_count, first_completion_step,
 )
 
 
@@ -39,7 +40,7 @@ def label_trial(tdir: Path, target: int) -> dict:
     np.savez_compressed(tmp, **arrays)
     os.replace(tmp, tdir / "steps.npz")
     meta.update(target=target, first_completion_step=first_completion_step(arrays["label"]),
-                label_flips=label_flip_count(arrays["label"]), positive_fraction=float(arrays["label"].mean()))
+                drop_backs=drop_back_count(counts, target), positive_fraction=float(arrays["label"].mean()))
     (tdir / "meta.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
     return meta
 
@@ -58,7 +59,7 @@ def main() -> None:
         print(f"{task}: {len(metas)} trials | completed {len(done)} ({len(done) / len(metas):.0%}) | "
               f"median first completion step {np.median(done) if done else float('nan'):.0f} | "
               f"positive steps {np.mean([m['positive_fraction'] for m in metas]):.0%} | "
-              f"trials with flip-backs {sum(m['label_flips'] > 0 for m in metas)}")
+              f"trials whose count drops back below the target {sum(m['drop_backs'] > 0 for m in metas)}")
 
 
 if __name__ == "__main__":

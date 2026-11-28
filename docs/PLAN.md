@@ -85,6 +85,7 @@ Append changes with a date and reason; don't rewrite earlier entries.
     - 35 of the 137 train+val dirt trials that reach the target. 20 of those 35 end below it, and 13.9% of all post-completion dirt steps are below it.
     - Logs never drop back (104 completed train+val trials).
   - **Open, for the team:** keep `y_t = 1[count_t ≥ target]`, or latch it: `y_t = 1[max_{s≤t} count_s ≥ target]`, i.e., "the target has been reached by frame t". Latching raises the dirt positive-step fraction from 31% to 36% (train+val). Recommended: latch. Completion is an event, and the stopping analysis already uses the first completion step.
+  - *Decided 2026-11-28 (team): labels latch*, `y_t = 1[max_{s≤t} count_s ≥ target]`, as recommended above. `completion_labels` implements it. `drop_back_count` still counts the drops, and meta.json stores them as `drop_backs` (formerly `label_flips`).
 - **D7 Seeds.** MineStudio applies a seed only on the first reset and then clears it.
   - Call `sim.env.seed(S)` before **every** reset.
   - Never use `FastResetCallback`, which stays in one world.
@@ -184,9 +185,10 @@ data/trials/{task}/{seed}/
                inv_counts    int16[T,K]    raw quantity of each item in meta.json inv_items (never an input)
                added by scripts/make_labels.py (rerunnable if the label definition changes):
                target_count  int16[T]      items toward the target at frame t (labels only, never an input)
-               label         uint8[T]      1[target_count >= target]
+               label         uint8[T]      1 from the first step with target_count >= target on (latched, D6)
   meta.json    seed, task, split, prompt, cond_scale, T, inv_items, action_columns, minestudio,
-               weights_revision, git_commit, timing; + target, first_completion_step, label_flips
+               weights_revision, git_commit, timing; + target, first_completion_step, drop_backs,
+               positive_fraction
 data/features/{encoder}/{task}/{seed}.npy   float16[T, D]: per-frame features of masked frames
                                             (scripts/extract_features.py; mask recorded in mask.json)
 ```
