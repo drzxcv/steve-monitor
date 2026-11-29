@@ -165,6 +165,17 @@ Append changes with a date and reason; don't rewrite earlier entries.
     - A diagnostic (`scripts/diagnose_cnn_early_stopping.py`, primary run, H = 32) showed why. Training loss falls to 0.07 within the first epoch (~700 updates over 300 highly redundant trials). Val BCE is lowest near update 100 (0.64) and reaches 1.7 by the end of that epoch. Val macro-F1 stays at 0.64–0.66 throughout.
     - So the fix lets early stopping work as specified and mainly affects calibration (Brier), not F1. XGBoost already checks val loss after every tree.
   - Both runs are retrained with these settings; the first pass's results are superseded and were never evaluated on test.
+  - Retrained (2026-11-29): the CNN's best checkpoints fall at updates 50–100, with thresholds 0.15–0.34. Val stopping costs now have interior minima (k mostly 80–240; `runs/*/stopping_curves_val.json`).
+- **G2 (2026-11-29): results frozen on val.** Configs, thresholds and k come from val; nothing changes after this. Val macro-F1, mean of 3 seeds (`results/replication_val.md`):
+
+  | Monitor | Our design (32 consecutive frames) | Main study's design (16 frames, gap 32, totals) |
+  |---|---|---|
+  | Time rule | 0.617 | 0.617 |
+  | XGBoost latest / history | 0.683 / 0.688 | 0.734 / 0.773 |
+  | CNN latest / history | 0.659 / 0.657 | 0.701 / 0.722 |
+  | CNN − XGBoost (history), paired | −0.031 [−0.056, −0.004] | −0.052 [−0.101, −0.004] |
+
+  Test is evaluated once per run, from the commit that adds this entry.
 
 ## What we changed from the proposal, and why
 

@@ -13,6 +13,7 @@ import csv
 import io
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,6 +138,7 @@ def main() -> None:
     out = Path(args.out) if args.out else ROOT / "results" / f"replication_{args.split}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")           # Windows consoles default to cp1252
     print("\n".join(lines))
     print(f"\nwrote {out}")
 
