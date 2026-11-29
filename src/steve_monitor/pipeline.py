@@ -25,6 +25,21 @@ from steve_monitor.splits import load_splits
 MODELS = ("xgb", "tcn")
 DISPLAY = {"time": "time-only", "xgb": "XGB", "tcn": "CNN"}
 MAX_CONFIGS_PER_MODEL = 6
+# Paired world-bootstrap differences (a - b), the same set the main study reports (D13).
+PAIRED_DIFFERENCES = {
+    "cnn_minus_xgb_history": ("tcn_history", "xgb_history"),
+    "xgb_history_minus_latest": ("xgb_history", "xgb_latest"),
+    "cnn_history_minus_latest": ("tcn_history", "tcn_latest"),
+    "xgb_history_minus_time": ("xgb_history", "time"),
+    "cnn_history_minus_time": ("tcn_history", "time"),
+}
+PAIRED_LABELS = {
+    "cnn_minus_xgb_history": "CNN - XGB (history)",
+    "xgb_history_minus_latest": "XGB: history - latest",
+    "cnn_history_minus_latest": "CNN: history - latest",
+    "xgb_history_minus_time": "XGB history - time-only",
+    "cnn_history_minus_time": "CNN history - time-only",
+}
 
 
 # --- config -----------------------------------------------------------------------------------
@@ -147,6 +162,39 @@ def train(cfg: dict, log: Callable[[str], None] = print) -> Path:
     return out
 
 
+def reselect_stopping(cfg: dict, log: Callable[[str], None] = print) -> dict:
+    """Choose k on val again for every saved monitor of a trained run, from cfg["stopping_k"].
+
+    The threshold and the model stay as trained; only k (and its val summary) are rewritten in
+    monitor.json and selection.json. Returns the val cost curve per monitor for the report.
+    """
+    out = run_dir(cfg)
+    task_names, T_max = task_protocol(cfg)
+    val_trials = load_split(cfg["data_root"], cfg["encoder"], "val", load_splits(Path(cfg["splits"])), task_names)
+    val_ws = _windows(cfg, val_trials, FeatureProjector.load(out / "projector.pkl"), task_names, T_max)
+    selection = json.loads((out / "selection.json").read_text(encoding="utf-8"))
+    grid = [int(k) for k in cfg["stopping_k"]]
+    curves: dict[str, dict] = {}
+    for kind in MODELS:
+        for variant, H in cfg["history_lengths"].items():
+            for mdir in sorted((out / "models" / f"{kind}_{variant}").glob("seed*")):
+                info = json.loads((mdir / "monitor.json").read_text(encoding="utf-8"))
+                seqs = stopping.trial_sequences(val_ws[H].index, load_monitor(kind, mdir).predict_proba(val_ws[H]),
+                                                val_ws[H].y)
+                info["k"], info["val_stopping"] = stopping.choose_k(seqs, info["threshold"], grid)
+                (mdir / "monitor.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+                selection[kind][variant]["seeds"][str(info["seed"])]["k"] = info["k"]
+                name = f"{kind}_{variant}_seed{info['seed']}"
+                curves[name] = {k: stopping.summarize(stopping.replay(seqs, info["threshold"], k)) for k in grid}
+                c = curves[name]
+                log(f"{name}: k {info['k']}  (premature + miss on val: "
+                    + ", ".join(f"{k}: {c[k]['premature_rate'] + c[k]['miss_rate']:.2f}" for k in grid) + ")")
+    selection["stopping_k_grid"] = grid
+    (out / "selection.json").write_text(json.dumps(selection, indent=1), encoding="utf-8")
+    (out / "stopping_curves_val.json").write_text(json.dumps(curves, indent=1), encoding="utf-8")
+    return curves
+
+
 def _fit_and_score(kind, params, seed, train_ws, val_ws, task_names):
     mon = make_monitor(kind, params, seed=seed)
     t0 = time.perf_counter()
@@ -220,11 +268,13 @@ def evaluate(cfg: dict, split: str = "test", force: bool = False, log: Callable[
             k: _mean_or_none([s["stopping"][k] for s in row["seeds"]])
             for k in ("premature_rate", "miss_rate", "timely_rate", "extra_steps_mean", "extra_steps_median")}
 
+    paired = {name: bootstrap.paired_difference(seed_counts[a], seed_counts[b], weights, level)
+              for name, (a, b) in PAIRED_DIFFERENCES.items()}
     results = {
         "split": split, "n_worlds": len(worlds), "n_trials": len(trials), "task_names": list(task_names),
         "rows": rows,
-        "paired_cnn_minus_xgb_history": bootstrap.paired_difference(
-            seed_counts["tcn_history"], seed_counts["xgb_history"], weights, level),
+        "paired_cnn_minus_xgb_history": paired["cnn_minus_xgb_history"],   # the hypothesis test (D10)
+        "paired": paired,
         "bootstrap": {"n_boot": int(len(weights)), "seed": cfg["bootstrap"]["seed"], "level": level},
     }
     results_path.write_text(json.dumps(results, indent=1), encoding="utf-8")
@@ -252,10 +302,12 @@ def format_tables(results: dict) -> str:
             f"{row['label']:<13}{(row['H'] or '-'):>4}  {mean_sd:<20}{f'[{lo:.3f}, {hi:.3f}]':<17}"
             + "".join(f"{row['f1_mean'][t]:>10.3f}" for t in tn)
             + f"{row['brier_mean']:>8.3f}{row['latency_ms_mean']:>9.3f}")
-    d = results["paired_cnn_minus_xgb_history"]
-    lines += ["", f"Paired macro-F1 difference, CNN history - XGB history: {d['diff']:+.3f}, "
-                  f"{level}% CI [{d['ci'][0]:+.3f}, {d['ci'][1]:+.3f}], P(diff <= 0) = {d['p_le_0']:.3f} "
-                  f"({d['n_boot']} world resamples)"]
+    paired = results.get("paired") or {"cnn_minus_xgb_history": results["paired_cnn_minus_xgb_history"]}
+    n_boot = next(iter(paired.values()))["n_boot"]
+    lines += ["", f"Paired macro-F1 differences ({level}% CI over {n_boot} shared world resamples)"]
+    for name, d in paired.items():
+        lines.append(f"  {PAIRED_LABELS.get(name, name):<28}{d['diff']:+.3f}  [{d['ci'][0]:+.3f}, {d['ci'][1]:+.3f}]"
+                     f"  P(diff <= 0) = {d['p_le_0']:.3f}")
 
     head = f"{'Monitor':<13}{'k':>8}{'premature':>11}{'miss':>8}{'timely':>8}{'extra mean':>12}{'extra median':>14}"
     lines += ["", "Stopping replay (threshold and k chosen on val; rates over trials, mean over seeds)",

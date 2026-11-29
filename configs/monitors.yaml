@@ -22,7 +22,9 @@ history_lengths:
 train_stride: 1                   # keep every k-th training window; val/test always use every step
 selection_seed: 0                 # configs are compared with this training seed
 training_seeds: [0, 1, 2]         # the selected config per (model, history) is trained with each
-stopping_k: [1, 2, 3, 5, 10, 20, 40]  # consecutive steps with p >= threshold before stopping; chosen on val
+# Consecutive steps with p >= threshold before stopping; chosen on val. Widened past 40 on 2026-11-29
+# because every monitor picked 40, the old maximum (PLAN.md D14).
+stopping_k: [1, 2, 3, 5, 10, 20, 40, 60, 80, 120, 160, 240, 320]
 latency_calls: 200                # single-window calls timed per model and seed
 
 bootstrap:
@@ -51,7 +53,8 @@ tcn:
     weight_decay: 0.0001
     batch_size: 512
     max_epochs: 30
-    patience: 4                   # early stopping on val BCE
+    eval_every: 50                # val BCE checked every 50 updates (~1/14 epoch), PLAN.md D14
+    patience: 4                   # early stopping: checks without improvement
   configs:
     - {hidden: 64, dropout: 0.1}
     - {hidden: 128, dropout: 0.2}

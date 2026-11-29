@@ -158,6 +158,13 @@ Append changes with a date and reason; don't rewrite earlier entries.
     - It separates "do the main study's results carry over to other worlds" from our own design choices.
   - Both runs share features, PCA and val/test worlds. Each run evaluates test once, after G2.
   - The report compares conclusions, not raw numbers: whether the learned monitors beat the time rule, CNN vs XGBoost, and history vs the latest frame.
+- **D14 Two procedural fixes after the first training pass (2026-11-29, val only; test untouched).**
+  - **Stopping k grid widened** from `[1 … 40]` to `[1, 2, 3, 5, 10, 20, 40, 60, 80, 120, 160, 240, 320]`. Every monitor in both runs picked k = 40, the old maximum, so the val optimum lay outside the grid. The objective (fewest premature stops plus misses on val) is unchanged.
+  - **The CNN's early stopping checks val every 50 updates instead of once per epoch.**
+    - Every CNN fit in both runs had stopped at epoch 0. The CNN-history thresholds were as low as 0.005, a sign of a badly overconfident model.
+    - A diagnostic (`scripts/diagnose_cnn_early_stopping.py`, primary run, H = 32) showed why. Training loss falls to 0.07 within the first epoch (~700 updates over 300 highly redundant trials). Val BCE is lowest near update 100 (0.64) and reaches 1.7 by the end of that epoch. Val macro-F1 stays at 0.64–0.66 throughout.
+    - So the fix lets early stopping work as specified and mainly affects calibration (Brier), not F1. XGBoost already checks val loss after every tree.
+  - Both runs are retrained with these settings; the first pass's results are superseded and were never evaluated on test.
 
 ## What we changed from the proposal, and why
 

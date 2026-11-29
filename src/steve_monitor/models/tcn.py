@@ -61,12 +61,16 @@ class TCNMonitor:
         batch_size: int = 512,
         max_epochs: int = 30,
         patience: int = 4,
+        eval_every: int = 50,
         device: str | None = "auto",
         seed: int = 0,
     ):
+        # Early stopping checks val BCE every `eval_every` updates, and `patience` counts checks
+        # without improvement. Once per epoch was too coarse (PLAN.md D14): one epoch is ~700
+        # updates over highly redundant windows, and the CNN overfits within the first one.
         self.params = dict(hidden=hidden, kernel_size=kernel_size, dropout=dropout, lr=lr,
                            weight_decay=weight_decay, batch_size=batch_size, max_epochs=max_epochs,
-                           patience=patience)
+                           patience=patience, eval_every=eval_every)
         self.device = device
         self.seed = seed
         self.net: CausalConvNet | None = None
@@ -115,7 +119,8 @@ class TCNMonitor:
         seq, static = torch.from_numpy(train.seq), torch.from_numpy(train.static)
         y = torch.from_numpy(train.y.astype(np.float32))
         y_val = torch.from_numpy(val.y.astype(np.float32))
-        best_loss, best_state, best_epoch, wait = math.inf, None, 0, 0
+        best_loss, best_state, best_step, wait, step, stop = math.inf, None, 0, 0, 0, False
+        eval_every = int(p.get("eval_every", 50))
         for epoch in range(p["max_epochs"]):
             self.net.train()
             order = torch.from_numpy(rng.permutation(len(train)))
@@ -126,16 +131,28 @@ class TCNMonitor:
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
-            val_loss = F.binary_cross_entropy_with_logits(self._logits(val), y_val).item()
-            if val_loss < best_loss - 1e-4:
-                best_loss, best_state, best_epoch, wait = val_loss, copy.deepcopy(self.net.state_dict()), epoch, 0
-            else:
-                wait += 1
-                if wait >= p["patience"]:
-                    break
+                step += 1
+                if step % eval_every:
+                    continue
+                val_loss = F.binary_cross_entropy_with_logits(self._logits(val), y_val).item()   # sets eval mode
+                self.net.train()
+                if val_loss < best_loss - 1e-4:
+                    best_loss, best_state, best_step, wait = val_loss, copy.deepcopy(self.net.state_dict()), step, 0
+                else:
+                    wait += 1
+                    if wait >= p["patience"]:
+                        stop = True
+                        break
+            if stop:
+                break
+        if best_state is None:                       # fewer than eval_every updates in total
+            best_state, best_step = copy.deepcopy(self.net.state_dict()), step
+            best_loss = F.binary_cross_entropy_with_logits(self._logits(val), y_val).item()
         self.net.load_state_dict(best_state)
         self.net.eval()
-        return {"device": str(dev), "best_epoch": best_epoch, "val_loss": best_loss, "kernel_size": k}
+        n_batches = math.ceil(len(train) / p["batch_size"])
+        return {"device": str(dev), "best_step": best_step, "best_epoch": (best_step - 1) // n_batches if best_step else 0,
+                "steps_run": step, "val_loss": best_loss, "kernel_size": k}
 
     def predict_proba(self, ws: WindowSet) -> np.ndarray:
         return torch.sigmoid(self._logits(ws)).numpy().astype(np.float64)

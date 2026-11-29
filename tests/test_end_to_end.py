@@ -37,6 +37,9 @@ def test_train_and_evaluate_end_to_end(tiny_cfg, splits, capsys):
         assert lo <= hi
     assert results["n_worlds"] == 4 and results["bootstrap"]["n_boot"] == 200
     assert -1 <= results["paired_cnn_minus_xgb_history"]["diff"] <= 1
+    assert set(results["paired"]) == {"cnn_minus_xgb_history", "xgb_history_minus_latest",
+                                      "cnn_history_minus_latest", "xgb_history_minus_time", "cnn_history_minus_time"}
+    assert results["paired"]["cnn_minus_xgb_history"] == results["paired_cnn_minus_xgb_history"]
 
     with pytest.raises(SystemExit, match="evaluated once"):
         evaluate(tiny_cfg, split="test", log=lambda _: None)
