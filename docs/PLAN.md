@@ -75,6 +75,13 @@ Append changes with a date and reason; don't rewrite earlier entries.
     - "New Recipes Unlocked!" fills the top-right box right after the first log, so **the toasts box is masked**.
     - The held block rests at x 420–630, y 265–360 and swings left to x≈310, so the hand box becomes `(300,250,640,360)`. It still goes through the probe rule.
     - The hand box overlaps the hotbar and tooltip, so the probe crops it from HUD-masked frames.
+  - *Probe result 2026-11-29* (`runs/pilot/leakage_probe.json`): 5,760 pilot frames (stride 5) from 12 worlds, 6-fold CV by world, latched labels. AUROC for logs / dirt:
+    - raw hotbar (positive control) 0.98 / 1.00;
+    - masked hotbar 0.35 / 0.40;
+    - hand 0.55 / **0.64**;
+    - toasts 0.63 / 0.69.
+    - **Decision, by the rule: the hand box is masked too.** The monitors use `data/features/mineclip_hand` (HUD band + toasts + hand); `configs/monitors.yaml` points there.
+    - Why the masked hotbar is below 0.5: constant inputs make each fold predict its training prior, and pooled out-of-fold scores then anti-correlate with the label. The same effect biases the hand and toast scores down, not up.
 - **D5 Inventory screens.** `MaskActionsCallback(inventory=0)` keeps the E-key screen from ever opening. Container screens (from `use` on a chest or crafting table) also show the inventory, so any frame with `is_gui_open` is blanked for the monitor. The pilot counts how often this happens.
 - **D6 Labels.** `y_t = 1[count_t ≥ target]`, computed with `count_target_items` (`src/steve_monitor/labels.py`) from `info["inventory"]` at frame t.
   - Recording continues to 1,200 steps after completion.
@@ -175,7 +182,7 @@ Not doing: online stopping runs, extra tasks or encoders, any change to STEVE-1.
 - [x] Completion rates and completion steps → targets logs ≥4, dirt ≥4 (D11)
 - [x] Flip-backs: none at dirt ≥16, an empty check because no trial reached 16; at dirt ≥4, 3/12 pilot trials (D6). GUI-open frames: none. Toasts: yes, recipe and tutorial (D4)
 - [x] Mask calibration on real frames (D4)
-- [ ] Leakage probes: raw hotbar (positive control), masked hotbar, hand, toasts. These wait for `count_target_items`; the mask is applied at feature time, so collection doesn't wait.
+- [x] Leakage probes (2026-11-29): the raw hotbar leaks (AUROC 0.98–1.00), the masked hotbar doesn't, and the hand and toasts pass the 0.60 rule, so both are masked (D4)
 - [x] Guidance check instead of a second prompt: guidance 4.0 vs 7.0 was the decisive lever (D11)
 - [x] Protocol frozen (D11); exact environment saved to `requirements-lock.txt`
 - [x] Data-volume rule: about 2 h projected, so all 250 worlds are kept

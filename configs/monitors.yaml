@@ -4,7 +4,7 @@
 
 run_name: main
 data_root: data
-encoder: mineclip                 # data/features/{encoder}/{task}/{seed}.npy
+encoder: mineclip_hand            # data/features/{encoder}/{task}/{seed}.npy; HUD band, toasts and hand masked (D4 probe)
 splits: configs/splits.json       # frozen; never regenerate
 tasks: configs/tasks.yaml         # task names, targets, episode_max_steps (T_max for t / T_max)
 runs_dir: runs

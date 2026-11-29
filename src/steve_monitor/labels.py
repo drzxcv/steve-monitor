@@ -13,11 +13,20 @@ import numpy as np
 
 Inventory = Mapping[int, Mapping[str, object]]
 
+# Items that count toward each task. Logs: all six overworld species, since a birch forest
+# yields birch_log (PLAN.md, "What we changed"). Dirt: the item itself; grass blocks drop it.
+TARGET_ITEMS = {
+    "logs": frozenset({"oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log"}),
+    "dirt": frozenset({"dirt"}),
+}
+
 
 def count_target_items(inventory: Inventory, task: str) -> int:
     """Total quantity of the items that count toward `task` ("logs" or "dirt")."""
-    # TODO(human): decide which item types count for each task, then sum their quantities.
-    raise NotImplementedError
+    if task not in TARGET_ITEMS:
+        raise ValueError(f"unknown task {task!r}; expected one of {sorted(TARGET_ITEMS)}")
+    items = TARGET_ITEMS[task]
+    return sum(int(slot.get("quantity", 0)) for slot in inventory.values() if slot.get("type") in items)
 
 
 def completion_labels(counts: np.ndarray, target: int) -> np.ndarray:
