@@ -29,9 +29,21 @@ MAX_CONFIGS_PER_MODEL = 6
 
 # --- config -----------------------------------------------------------------------------------
 
+def _merge(base: dict, over: dict) -> dict:
+    """`over` on top of `base`: nested dicts merge, everything else (lists included) replaces."""
+    out = dict(base)
+    for key, value in over.items():
+        out[key] = _merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
 def load_config(path: Path | str, overrides: Sequence[str] = ()) -> dict:
-    """YAML config plus `dotted.key=value` overrides (values parsed as YAML)."""
-    cfg = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    """YAML config plus `dotted.key=value` overrides (values parsed as YAML). A `base:` key names a
+    config, relative to this one, whose settings this one extends."""
+    path = Path(path)
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if "base" in cfg:
+        cfg = _merge(load_config(path.parent / cfg.pop("base")), cfg)
     for item in overrides:
         key, _, value = item.partition("=")
         node = cfg
@@ -63,7 +75,9 @@ def check_config(cfg: dict) -> None:
 
 
 def _windows(cfg, trials, projector, task_names, T_max, stride=1) -> dict[int, WindowSet]:
-    return {H: build_windows(trials, projector, H, T_max, task_names, stride=stride)
+    gap, totals = int(cfg.get("frame_gap", 1)), bool(cfg.get("running_totals", False))
+    return {H: build_windows(trials, projector, H, T_max, task_names, stride=stride,
+                             frame_gap=gap, running_totals=totals)
             for H in sorted(set(cfg["history_lengths"].values()))}
 
 

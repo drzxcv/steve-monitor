@@ -7,6 +7,8 @@ Deautaun Ross and Chase Calodney · Track 4: Applied Deep Learning Investigation
 - Proposal: [docs/project_proposal.pdf](docs/project_proposal.pdf)
 - Plan, decisions and data format: [docs/PLAN.md](docs/PLAN.md)
 
+This branch (`forest-mineclip`) is an independent replication of the main study on `main`. It uses other worlds, forest spawns, MineCLIP features and labels that stay complete once the target is reached (PLAN.md D13).
+
 ## Setup (Windows host + WSL2)
 
 MineStudio's simulator runs only on Linux, so everything simulator-related runs in WSL2 Ubuntu 22.04.
@@ -48,6 +50,8 @@ python scripts/train.py                 # PCA on train worlds; configs, threshol
 python scripts/evaluate.py --split val  # dry run on val
 python scripts/evaluate.py              # test, once, after G2 (a rerun needs --force)
 ```
+
+The secondary run uses the main study's input design (16 frames 32 steps apart, plus running action totals) and its model sizes. It works the same way with `--config configs/monitors_matched.yaml` and writes to `runs/matched/`.
 
 `evaluate.py` prints the main table (time-only, XGB latest/history, CNN latest/history: macro-F1 mean ± sd over seeds, 95% world-bootstrap CI, per-task F1, Brier, ms/step), the paired CNN − XGB history difference, and the stopping replay. Everything is also written to `runs/<run_name>/results_<split>.json`.
 

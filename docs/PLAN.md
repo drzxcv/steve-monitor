@@ -137,6 +137,20 @@ Append changes with a date and reason; don't rewrite earlier entries.
     - logs: 52% of trials complete, 24% positive steps;
     - dirt: 68% complete, 31% positive steps.
     - Logs completion is below the pilot's 8/12, but within the noise of 12 trials.
+- **D13 This branch is a replication (2026-11-29, team decision).**
+  - **Main study:** Chase's pipeline (`main`, `masked-inputs-pilot`).
+    - Collection: random spawn, guidance 6 with a `/give` axe or shovel.
+    - Inputs: ResNet-18 features; windows of 16 frames 32 steps apart, plus running action totals.
+    - Labels can fall back to 0.
+    - Its test set was evaluated once, on 2026-11-26.
+  - **This branch** is an independent replication. Its worlds share no seed with the main study's. It uses forest spawn, guidance 7.0, MineCLIP features and latched labels (D6).
+  - **Primary run** (`configs/monitors.yaml`, run `main`): the analysis fixed in D8–D10 before any data existed, i.e., 32 consecutive frames and at most 6 configs per model, chosen on val.
+  - **Secondary run** (`configs/monitors_matched.yaml`, run `matched`): the main study's input design (16 frames, gap 32, running totals) with its selected model sizes (XGBoost depth 4; CNN with 128 channels).
+    - Fixed on 2026-11-29, before any monitor was trained on this branch's data.
+    - One config per model, so only the thresholds and stopping k come from val.
+    - It separates "do the main study's results carry over to other worlds" from our own design choices.
+  - Both runs share features, PCA and val/test worlds. Each run evaluates test once, after G2.
+  - The report compares conclusions, not raw numbers: whether the learned monitors beat the time rule, CNN vs XGBoost, and history vs the latest frame.
 
 ## What we changed from the proposal, and why
 

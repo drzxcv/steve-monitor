@@ -1,0 +1,22 @@
+# Secondary replication analysis (docs/PLAN.md D13), fixed before any monitor was trained on
+# this branch's data: the main study's input design and selected model sizes on our trials.
+#   python scripts/train.py --config configs/monitors_matched.yaml
+#   python scripts/evaluate.py --config configs/monitors_matched.yaml    # test, once, after G2
+# One config per model, so nothing is selected here: only thresholds and stopping k come from val.
+
+base: monitors.yaml
+run_name: matched
+
+history_lengths:
+  latest: 1
+  history: 16                     # 16 frames, 32 steps apart: frames t-480 .. t (24 s)
+frame_gap: 32
+running_totals: true              # each position also gets the sum of all actions so far, / T_max
+
+xgb:
+  configs:
+    - {max_depth: 4}              # the main study's selected depth
+
+tcn:
+  configs:
+    - {hidden: 128, dropout: 0.2} # 128 channels, as in the main study's selected CNN

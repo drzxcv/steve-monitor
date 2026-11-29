@@ -1,8 +1,10 @@
 """Trial loading and windowed monitor inputs (docs/PLAN.md, D8 and the data contract).
 
 The monitor input at step t is built from frames and actions up to t only:
-  - PCA features of frames t-H+1..t, left-padded with frame 0;
+  - PCA features of frames t-H+1..t, left-padded with frame 0 (with a frame gap g:
+    t-(H-1)g, ..., t-g, t);
   - actions a_{t-H}..a_{t-1}, the actions that produced those frames (zeros before the start);
+  - optionally, running totals: the sum of all actions before each frame, / T_max;
   - task one-hot and t / T_max.
 Labels (`label`, `target_count`) are read for targets only, never as inputs.
 """
@@ -143,16 +145,28 @@ def window_trial(
     T_max: int,
     task_names: tuple[str, ...],
     steps: np.ndarray | None = None,
+    frame_gap: int = 1,
+    running_totals: bool = False,
 ) -> WindowSet:
-    """Windows of one trial at `steps` (default: every step). `projected` is the trial's PCA features."""
+    """Windows of one trial at `steps` (default: every step). `projected` is the trial's PCA features.
+
+    The window for step t holds frames t-(H-1)g, ..., t-g, t for frame gap g, left-padded with
+    frame 0, each with the action that produced it. With `running_totals`, each position also gets
+    the sum of every action before that frame, divided by T_max: the main study's design (D13).
+    """
     T = trial.T
     ts = np.arange(T) if steps is None else np.asarray(steps)
-    offsets = np.arange(-H + 1, 1)
-    frame_idx = np.clip(ts[:, None] + offsets, 0, None)               # left-pad with frame 0
-    action_idx = ts[:, None] + offsets - 1                            # a_{t-H} .. a_{t-1}
+    pos = ts[:, None] + np.arange(-H + 1, 1) * frame_gap
+    frame_idx = np.clip(pos, 0, None)                                 # left-pad with frame 0
+    action_idx = pos - 1                                              # the action that produced each frame
     acts = trial.actions[np.clip(action_idx, 0, None)]
     acts[action_idx < 0] = 0.0                                        # no action precedes frame 0
-    seq = np.concatenate([projected[frame_idx], acts], axis=2).astype(np.float32)
+    parts = [projected[frame_idx], acts]
+    if running_totals:
+        before = np.zeros((T + 1, trial.actions.shape[1]), np.float32)   # before[f] = a_0 + ... + a_{f-1}
+        np.cumsum(trial.actions, axis=0, out=before[1:])
+        parts.append(before[frame_idx] / T_max)
+    seq = np.concatenate(parts, axis=2).astype(np.float32)
 
     static = np.zeros((len(ts), len(task_names) + 1), dtype=np.float32)
     static[:, task_names.index(trial.task)] = 1.0
@@ -170,12 +184,15 @@ def build_windows(
     T_max: int,
     task_names: tuple[str, ...],
     stride: int = 1,
+    frame_gap: int = 1,
+    running_totals: bool = False,
 ) -> WindowSet:
     """Windows for all trials. `stride` > 1 keeps every k-th step (training only; val/test use 1)."""
-    if H < 1 or stride < 1:
-        raise ValueError("H and stride must be >= 1")
+    if H < 1 or stride < 1 or frame_gap < 1:
+        raise ValueError("H, stride and frame_gap must be >= 1")
     parts = [
-        window_trial(t, projector.transform(t.features), H, T_max, task_names, np.arange(0, t.T, stride))
+        window_trial(t, projector.transform(t.features), H, T_max, task_names, np.arange(0, t.T, stride),
+                     frame_gap=frame_gap, running_totals=running_totals)
         for t in trials
     ]
     if not parts:
