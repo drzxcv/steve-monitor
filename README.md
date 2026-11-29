@@ -9,6 +9,11 @@ Deautaun Ross and Chase Calodney · Track 4: Applied Deep Learning Investigation
 
 This branch (`forest-mineclip`) is an independent replication of the main study on `main`. It uses other worlds, forest spawns, MineCLIP features and labels that stay complete once the target is reached (PLAN.md D13).
 
+**Results:** see [results/REPLICATION.md](results/REPLICATION.md).
+- The learned monitors beat the time-only rule in every analysis.
+- CNN and XGBoost are statistically indistinguishable.
+- With the main study's 24-second input window, history adds about 0.09 macro-F1. The main study measured about 0.02.
+
 ## Setup (Windows host + WSL2)
 
 MineStudio's simulator runs only on Linux, so everything simulator-related runs in WSL2 Ubuntu 22.04.

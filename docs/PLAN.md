@@ -176,6 +176,10 @@ Append changes with a date and reason; don't rewrite earlier entries.
   | CNN − XGBoost (history), paired | −0.031 [−0.056, −0.004] | −0.052 [−0.101, −0.004] |
 
   Test is evaluated once per run, from the commit that adds this entry.
+- **Test (2026-11-29): evaluated once per run, from `e2e1b62`.** Full write-up: `results/REPLICATION.md`; tables: `results/replication_test.md`.
+  - Test macro-F1, history monitors: XGBoost 0.741, CNN 0.714 (main study's design); XGBoost 0.621, CNN 0.606 (our design). Time rule 0.546.
+  - **Replicates:** both monitors beat the time rule in every analysis, and CNN − XGBoost is indistinguishable from 0 everywhere (the proposal's hypothesis is not supported).
+  - **Differs:** with the main study's design on our worlds, history adds about 0.09 for both models (intervals exclude 0), against about 0.02 (n.s.) in the main study.
 
 ## What we changed from the proposal, and why
 
