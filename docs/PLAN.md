@@ -215,6 +215,15 @@ Append changes with a date and reason; don't rewrite earlier entries.
   - *Mechanism check result:*
     - attack steps before the 4th log, median (10th–90th percentile): forest 550 (312–941, 3.0×); equipped 426 (178–907, 5.1×).
     - Fewer with an axe, as predicted. But the spread is *not* tighter: the attack count is a loose progress signal in both scenarios. The explanation "the attack count tracks progress closely in the equipped scenario" is not supported.
+  - **G2 for the equipped scenario (2026-11-30): frozen on val** (`results/equipped_{long,short}_val.json`). Val macro-F1, mean of 3 seeds:
+
+    | Monitor | 24 s window | 1.6 s window |
+    |---|---|---|
+    | Time rule | 0.437 | 0.437 |
+    | XGBoost latest / history | 0.659 / 0.672 | 0.605 / 0.621 |
+    | CNN latest / history | 0.659 / 0.591 | 0.615 / 0.622 |
+
+    On val, history *hurts* the 24 s CNN here (−0.067 [−0.138, −0.002]). The pipeline is frozen, so this is reported as is. Test is evaluated once per design from the commit that adds this entry.
 
 ## What we changed from the proposal, and why
 
