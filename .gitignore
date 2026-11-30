@@ -29,3 +29,13 @@ docs/professor_feedback_post_proposal.txt
 Thumbs.db
 .vscode/
 .idea/
+
+# LaTeX build files (paper/main.pdf itself is tracked)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz

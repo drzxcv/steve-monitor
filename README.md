@@ -38,13 +38,17 @@ python scripts/extract_features.py --mask hud,toasts,hand --name mineclip_hand  
 ## Layout
 
 ```
-configs/            task protocol (tasks.yaml) and the frozen world-seed split (splits.json)
+configs/            task protocol (tasks.yaml), monitor settings, the frozen world-seed split (splits.json)
 src/steve_monitor/  package: labels, splits, data windows, monitors (models/), baselines, metrics, bootstrap, stopping replay
-scripts/            entry points: setup, split generation, collection, training, evaluation
+scripts/            entry points: setup, collection, labels, leakage probe, features, training, evaluation, figures
 tests/              pytest suite (run `pytest` from the repo root)
+results/            tracked result tables and figures; main_study/ holds copies of the main study's tables
+paper/              LaTeX report (main.tex, refs.bib, figures/); see paper/README.md
 docs/               proposal and plan
-data/, runs/        recordings, features and results (gitignored; regenerable from configs + seeds)
+data/, runs/        recordings, features and model runs (gitignored)
 ```
+
+The recordings in `data/` (3.4 GB of trials, 1.3 GB of features) are kept by the authors outside git. STEVE-1 samples its actions, so recollecting from the same seeds gives different trials.
 
 ## Modeling pipeline
 

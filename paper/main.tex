@@ -1,0 +1,400 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\setlist{noitemsep, topsep=2pt}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[section]{placeins}   % figures stay within their section
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+% Looser float limits: fewer float-only pages in a figure-heavy results section.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{5}
+
+% Draft notes. \chase{...} marks a statement about the main study that Chase should confirm.
+\newcommand{\chase}[1]{\textcolor{orange!85!black}{\small[Chase: #1]}}
+\newcommand{\figref}[1]{Figure~\ref{#1}}
+\newcommand{\tabref}[1]{Table~\ref{#1}}
+\newcommand{\secref}[1]{Section~\ref{#1}}
+
+\title{\textbf{Recognizing Task Completion in Minecraft}\\[2pt]
+\large Boosted Trees vs.\ a Temporal CNN, with an Independent Replication}
+\author{Deautaun Ross \quad Chase Calodney\\[2pt]
+\small Track 4: Applied Deep Learning Investigation}
+\date{Draft, \today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+An agent that follows instructions needs to know when it is done. We train \emph{task-completion monitors} for STEVE-1, a released Minecraft agent, on two tasks: collect four logs, and collect four dirt. A monitor sees only gameplay frames with the inventory display masked, the agent's past actions, the task, and the elapsed time. Inventory counts define the labels and are never an input. We compare gradient-boosted trees (XGBoost) with a small causal convolutional network (CNN) given identical inputs, with and without frame history, against a rule that only waits. A main study on 250 worlds is followed by an independent replication on 250 different worlds that changes the agent's setup, the image encoder and the label definition. In every analysis the learned monitors beat the time rule (test macro-F1 0.62--0.74 against 0.51--0.55), and the CNN and XGBoost cannot be told apart: the hypothesis that the CNN detects completion better is not supported. The two studies disagree on one point. With frames spread over the last 24 seconds, history adds 0.09 macro-F1 in the replication but 0.02 in the main study, and the whole gain falls on the logs task, where history shortens the delay before a completion is recognized. A pixel-level probe with a positive control shows that the unmasked hotbar predicts the label almost perfectly (AUROC 0.98--1.00) and that the mask removes this leak.
+\end{abstract}
+
+% =============================================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Instruction-following agents such as STEVE-1~\cite{lifshitz2023steve1} turn a text prompt (``chop a tree'') into keyboard and mouse actions, but nothing in the agent says when the instruction has been carried out. A controller that chains instructions, or simply stops the agent, needs a separate signal. A fixed timeout either stops too early, before the target is reached, or wastes time after success. In simulation the inventory gives the answer directly, but a monitor that is meant to work from what the agent sees cannot read it, and the on-screen hotbar shows that inventory in plain sight.
+
+We frame completion detection as per-step binary classification: at every step $t$, does the inventory hold the target amount? Our monitors receive masked frames, past actions, the task and the elapsed time, and we compare two model families at equal inputs: gradient-boosted trees (XGBoost~\cite{chen2016xgboost}), which see the window of observations flattened into one vector, and a small causal CNN~\cite{bai2018tcn}, whose filters run along the window. Our proposal hypothesized that the CNN would reach a higher F1 on worlds excluded from training, because its filters can learn changes across successive observations.
+
+The project produced two complete pipelines. The \emph{main study} collected 500 trials, selected each model on validation worlds, and evaluated its test worlds once. The \emph{replication} repeated the study on 500 new trials from 250 different worlds, with its own code and several deliberate changes to the setup (\tabref{tab:protocol}). It ran the main study's input design on the new data, as well as a design fixed before any data existed. Our contributions are:
+\begin{itemize}
+  \item Monitors for two STEVE-1 tasks under a strict leakage protocol: world-level splits fixed before collection, masked inputs, and a leakage probe with a positive control (\secref{sec:leakage}).
+  \item A comparison of XGBoost and a causal CNN at identical inputs, with world-bootstrap intervals and paired tests, in two independent collections (\secref{sec:results}).
+  \item Evidence about which conclusions hold across collections and which do not, with an error analysis that locates the difference (\secref{sec:discussion}).
+\end{itemize}
+
+% =============================================================================================
+\section{Related work}
+\label{sec:related}
+
+\textbf{Minecraft agents.} MineRL~\cite{guss2019minerl} and VPT~\cite{baker2022vpt} established Minecraft as a benchmark for agents trained from human play. MineDojo~\cite{fan2022minedojo} introduced MineCLIP, a video--text model trained on Minecraft videos and narration. STEVE-1~\cite{lifshitz2023steve1} conditions VPT on MineCLIP goal embeddings, so a text prompt steers behavior. MineStudio~\cite{cai2024minestudio} packages the simulator, STEVE-1 and data tools that we use.
+
+\textbf{Success detection.} Benchmarks usually check success with privileged state, such as the inventory. Learned success detectors replace that check with a model of observations, for example vision--language models fine-tuned to answer whether a task has succeeded~\cite{du2023successdetectors}. Our monitors are much smaller and task-specific, and the question we study is narrower: at equal inputs, does a temporal CNN beat boosted trees, and does history help?
+
+\textbf{Trees and networks.} On tabular data, tree ensembles often match or beat deep networks~\cite{grinsztajn2022tabular}. A window of frozen frame features plus actions is close to tabular once flattened, which makes boosted trees a strong baseline for the CNN.
+
+% =============================================================================================
+\section{Tasks, agent and data}
+\label{sec:data}
+
+\begin{figure}[!tb]
+\centering
+\begin{tikzpicture}[font=\small, x=1cm, y=1cm,
+  box/.style={draw=black!45, rounded corners=2pt, align=center, inner sep=3pt, minimum height=11mm, text width=28mm,
+              execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000\relax}},
+  priv/.style={box, fill=black!6, draw=black!55},
+  arr/.style={-{Latex[length=1.8mm]}, draw=black!65, line width=0.6pt},
+  tgt/.style={-{Latex[length=1.8mm]}, draw=black!50, line width=0.6pt, densely dashed},
+  lbl/.style={font=\scriptsize, text=black!60, align=center}]
+\node[box]  (agent) at (0, 0)      {STEVE-1 in MineStudio\\{\scriptsize text prompt; weights frozen}};
+\node[box]  (trial) at (4.25, 0)    {Recorded trial\\{\scriptsize frames, actions, inventory}};
+\node[box]  (mask)  at (8.5, 0)    {Mask the inventory\\{\scriptsize HUD band, toasts, held item}};
+\node[box]  (enc)   at (12.75, 0)   {Frozen image encoder\\{\scriptsize one vector per frame}};
+\node[priv] (lab)   at (4.25, -2.3) {Labels from inventory\\{\scriptsize targets only, never input}};
+\node[box]  (mon)   at (8.5, -2.3) {Monitor\\{\scriptsize XGBoost or causal CNN}};
+\node[box]  (win)   at (12.75, -2.3) {Window at step $t$\\{\scriptsize frames, past actions, task, $t$}};
+\node[lbl, text width=52mm] (out) at (8.5, -3.8) {$p_t = P(\text{done})$; stop once $p_t \geq$ threshold for $k$ consecutive steps};
+\draw[arr] (agent) -- (trial);
+\draw[arr] (trial) -- (mask);
+\draw[arr] (mask) -- (enc);
+\draw[arr] (enc) -- (win);
+\draw[arr] (win) -- (mon);
+\draw[arr] (trial) -- node[lbl, left] {counts} (lab);
+\draw[tgt] (lab) -- node[lbl, above] {targets} (mon);
+\draw[arr] (mon) -- (out);
+\end{tikzpicture}
+\caption{Pipeline. The inventory reaches the monitor only as a training and scoring target (dashed). The monitor's input is built from masked frames, past actions, the task and the elapsed time.}
+\label{fig:pipeline}
+\end{figure}
+
+\textbf{Agent and tasks.} STEVE-1 runs unchanged through MineStudio~\cite{cai2024minestudio} at 20 steps per second for 1,200 steps (60\,s) per trial, starting with no target items. Each world seed gives one trial per task. A step is positive when the inventory holds at least four target items: any overworld log species for the logs task, and dirt for the dirt task. Our proposal planned 16 dirt. No pilot trial in either study reached 16 in 60\,s, so both studies set the dirt target to 4 before their main collection.
+
+\textbf{Two collections.} \tabref{tab:protocol} lists how the collections differ. Both pilots found that STEVE-1 at its default guidance rarely collected logs. The main study responded by giving the agent a wooden axe or shovel at the start and raising the guidance scale to 6. The replication instead spawned the agent in a forest and raised guidance to 7, with empty hands. Both studies sample the goal embedding once per trial. MineStudio otherwise re-samples it from the text prior at every step.
+
+\begin{table}[!tb]
+\centering
+\small
+\caption{How the two collections and analyses differ. Both use STEVE-1 unchanged, 250 worlds split 150/50/50 by world before collection, 1,200 steps per trial, and a target of four items.}
+\label{tab:protocol}
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & Main study & Replication \\
+\midrule
+Worlds & 250 & 250 others (no seed shared) \\
+Start & random spawn; \texttt{/give} axe or shovel & forest spawn; empty hands \\
+Prompts; guidance & ``chop tree'', ``collect dirt''; 6.0 & ``chop a tree'', ``get dirt''; 7.0 \\
+Label & count $\geq 4$ at step $t$ & 1 from the first step with count $\geq 4$ on \\
+Mask & bottom HUD band; pop-up corner & HUD band; toasts; held item (by probe) \\
+Frame encoder & ResNet-18 (ImageNet), 512-d & MineCLIP image tower, PCA to 64-d \\
+Analyses & 16 frames 32 steps apart + action totals & (a) main study's design; (b) 32 consecutive frames \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Labels.} Inventory counts are used for labels only. The main study follows the proposal and labels each step by whether the current count meets the target. In the replication, STEVE-1 often placed dirt it had collected: in 43 of 170 dirt trials that reached four dirt, the count later fell back below four. The replication therefore labels a step positive from the first step at which the count reaches the target onward. Completion is treated as an event, the definition used by benchmarks that end an episode at the first success, and the one our stopping analysis needs. Logs never fell back, so the two definitions coincide for the logs task.
+
+\begin{table}[!tb]
+\centering
+\small
+\caption{Trials that reach the target, by split. Replication: median first completion at step 585 (logs) and 489 (dirt). \chase{please confirm the main-study counts, taken from \texttt{docs/SETUP.md}.}}
+\label{tab:data}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Main study} & \multicolumn{3}{c}{Replication} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+ & train & val & test & train & val & test \\
+\midrule
+Logs & 59/150 & 22/50 & 21/50 & 78/150 & 26/50 & 18/50 \\
+Dirt & 72/150 & 27/50 & 21/50 & 104/150 & 33/50 & 33/50 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Splits.} World seeds were assigned to training (150), validation (50) and test (50) before any gameplay was recorded, and both trials of a world share a split. Pilot worlds are disjoint from all study worlds, so pilot decisions never saw validation or test data. \tabref{tab:data} gives completion rates. The replication's test worlds reached four logs less often than its training worlds (36\% vs.\ 52\%), a chance difference that lowers logs F1 for every monitor on that test set.
+
+% =============================================================================================
+\section{Preventing label leakage}
+\label{sec:leakage}
+
+The game frame shows the inventory in several places (\figref{fig:mask}): the hotbar with item counts, the name of a newly selected item, pop-ups such as ``New Recipes Unlocked'' after the first log, and the item in the player's hand. A monitor that sees these can learn to read the inventory rather than recognize the task. Both studies therefore mask the frame before feature extraction. The masks are applied at full resolution, before any resizing, so no masked pixel bleeds into the encoder's input. STEVE-1 itself still sees unmasked frames, as it was trained.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\linewidth]{figures/mask.png}
+\caption{Replication mask on a pilot frame shortly after the agent's fourth log. Left: the three masked regions, the HUD band (hotbar, hearts, item name), the toast corner, and the held-item box. Right: the frame the encoder sees. Masking is applied at 640$\times$360, before resizing.}
+\label{fig:mask}
+\end{figure}
+
+\textbf{Leakage probe.} Before any monitor was trained, the replication tested each screen region on the 12 pilot worlds. A gradient-boosted classifier sees only one region's pixels (downsampled to 32 pixels on the long side) and predicts the label. It is cross-validated by world, so no world appears in both training and test folds. A region is masked if its out-of-fold AUROC reaches 0.60 for either task. This rule was fixed before the probe ran. The unmasked hotbar is a positive control: it should predict the label easily, which shows the probe can detect a leak when one exists.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_leakage.pdf}
+\caption{Leakage probe on the replication's pilot worlds (5,760 frames, 6-fold cross-validation by world). The unmasked hotbar predicts completion almost perfectly; once masked it carries no information. The held-item box (dirt) and the toast corner both reach the 0.60 rule and are masked too. Values below 0.5 arise because a constant input makes each fold predict its own training prior.}
+\label{fig:leakage}
+\end{figure}
+
+\figref{fig:leakage} confirms the advisor's concern. The raw hotbar reaches AUROC 0.98 (logs) and 1.00 (dirt). The main study's check found the same: a small CNN on the raw bottom strip of one frame scores F1 0.99 (logs) and 0.94 (dirt) on validation. After masking, the hotbar region carries no signal. The toast corner (0.63/0.69) and the held-item box for dirt (0.64) also pass the rule, so the replication masks all three regions. The main study masks the bottom HUD band and the pop-up corner. Its band covers the lower part of the held item, but not the whole item.
+
+% =============================================================================================
+\section{Monitors}
+\label{sec:monitors}
+
+\textbf{Frame features.} Each masked frame is encoded once by a frozen image model. The main study uses an ImageNet ResNet-18~\cite{he2016resnet} (512-d) on the agent's 128$\times$128 view. The replication uses MineCLIP's image tower~\cite{fan2022minedojo} (512-d), taken from the STEVE-1 checkpoint and applied to the full 640$\times$360 frame resized to 160$\times$256. MineCLIP is Minecraft-specific: it was trained on Minecraft videos and narration, so trees, logs and dirt are in its vocabulary. A PCA fitted on training worlds reduces its features to 64 dimensions. On validation, the main study found ResNet-18 slightly better than MineCLIP for XGBoost (0.704 vs.\ 0.675 macro-F1) and no worse for the CNN.
+
+\textbf{Inputs.} At step $t$, a monitor sees the features of a window of $H$ frames, each paired with the action that produced it. Every position also carries the task (one-hot) and the elapsed time $t/1200$. The \emph{main study's design} spreads $H=16$ frames 32 steps apart, covering the last 24\,s, and adds a running total of every action so far, divided by 1,200. The replication's \emph{own design}, fixed in its plan before any data existed, uses $H=32$ consecutive frames (1.6\,s) and no totals. In both designs, \emph{latest} means $H=1$: the latest-frame monitors keep the action totals where the design has them. Windows reaching before step 0 repeat frame 0. No input depends on a future step or on the inventory. Both model families always receive the same windows.
+
+\textbf{XGBoost.} The window is flattened into one vector (features, actions and totals of every position, plus task and time). Trees are fitted with early stopping on validation log-loss.
+
+\textbf{Causal CNN.} Three causal 1-D convolutions run along the window, followed by a linear completion head. In the replication the layers are dilated (1, 2, 4) and the kernel width is chosen so the last position's receptive field covers the whole window. The head reads that position. The main study first used the newest position alone, found that its receptive field covered only the last 4--7 positions, and switched to a readout that also pools the maximum and mean over the window, which improved all six of its CNN configurations on validation. \chase{confirm kernel sizes and the pooled readout.}
+
+\textbf{Time rule.} For each task, the time rule declares completion from a fixed step $\tau$ onward. $\tau$ is chosen to maximize validation F1: in the replication it is 581 for logs and 395 for dirt.
+
+\textbf{Selection protocol.} Everything is chosen on validation worlds. Each model has at most six configurations: configurations $\times$ history settings $\leq 6$ in the replication's own design. The main study's design is run in the replication with one fixed configuration per model, the main study's selected sizes, so nothing is searched there. The selected configuration of each model and history setting is retrained with three seeds. Each monitor gets one decision threshold, chosen to maximize validation macro-F1. Test worlds were evaluated once per analysis, after all of this was frozen.
+
+\textbf{Procedural fixes before test.} The replication's first training pass revealed two problems on validation (Appendix~\ref{app:details}), both fixed before any test evaluation. First, every CNN had stopped after its first epoch with an overconfident model (thresholds near 0.005). Validation loss is lowest after about 100 of the 700 updates in an epoch, so early stopping now checks every 50 updates. This mainly changes calibration; validation F1 stays within 0.01. Second, every stopping rule picked the largest value in its grid (\secref{sec:eval}), so the grid was widened.
+
+% =============================================================================================
+\section{Evaluation}
+\label{sec:eval}
+
+\textbf{Metrics.} The primary metric is per-step F1 for each task and its average over the two tasks (macro-F1), at the validation-chosen threshold, reported as the mean over three training seeds. We also report the Brier score~\cite{brier1950verification} and the time to score one window.
+
+\textbf{Uncertainty.} A world bootstrap~\cite{efron1993bootstrap} resamples test worlds 2,000 times. A resampled world brings both of its trials, and every model is scored on the same resamples, so differences between monitors are paired. Overlapping windows are never treated as independent.
+
+\textbf{Stopping replay.} A monitor can be used to stop the agent: stop at the first step where its probability has stayed above the threshold for $k$ consecutive steps, with $k$ chosen on validation. A monitor cannot influence the agent before it stops it, so replaying recorded trials gives exactly the stop step an online monitor would produce. We report \emph{premature} stops (before the first completion, or in a trial that never completes), \emph{misses} (completed but never stopped), and the steps between completion and the stop. This replaces the proposal's stretch goal of stopping STEVE-1 during play.
+
+% =============================================================================================
+\section{Results}
+\label{sec:results}
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_results.pdf}
+\caption{Test macro-F1 of every monitor in the three analyses. Each study is evaluated on its own 50 test worlds, so comparisons \emph{within} a study are paired (\figref{fig:diffs}) while levels \emph{across} studies also reflect different data.}
+\label{fig:results}
+\end{figure}
+
+\begin{table}[!tb]
+\centering
+\small
+\caption{Test results. Macro-F1: mean over three training seeds, with the 95\% world-bootstrap interval. Brier: mean over tasks. ms: time to score one window on an RTX 4090. The main study times batches and its time rule outputs 0/1, so those two columns are not comparable across studies.}
+\label{tab:results}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Analysis & Monitor & Macro-F1 [95\% interval] & Logs F1 & Dirt F1 & Brier & ms \\
+\midrule
+\multirow{5}{*}{Main study}
+ & Time rule & 0.507 [0.41, 0.59] & 0.48 & 0.53 & 0.420 & -- \\
+ & XGBoost, latest & 0.607 [0.50, 0.69] & 0.53 & 0.68 & 0.134 & 0.18 \\
+ & XGBoost, history & 0.624 [0.53, 0.70] & 0.56 & 0.69 & 0.130 & 1.44 \\
+ & CNN, latest & 0.618 [0.52, 0.70] & 0.58 & 0.66 & 0.174 & 0.32 \\
+ & CNN, history & 0.636 [0.52, 0.73] & 0.61 & 0.66 & 0.176 & 3.57 \\
+\midrule
+\multirow{5}{*}{\shortstack[l]{Replication,\\main study's\\design}}
+ & Time rule & 0.546 [0.46, 0.62] & 0.44 & 0.65 & 0.171 & -- \\
+ & XGBoost, latest & 0.649 [0.57, 0.71] & 0.51 & 0.78 & 0.125 & 0.24 \\
+ & XGBoost, history & \textbf{0.741} [0.66, 0.80] & 0.68 & 0.80 & 0.110 & 0.24 \\
+ & CNN, latest & 0.619 [0.54, 0.69] & 0.50 & 0.74 & 0.148 & 0.52 \\
+ & CNN, history & 0.714 [0.63, 0.78] & 0.66 & 0.77 & 0.121 & 0.52 \\
+\midrule
+\multirow{5}{*}{\shortstack[l]{Replication,\\our design}}
+ & Time rule & 0.546 [0.46, 0.62] & 0.44 & 0.65 & 0.171 & -- \\
+ & XGBoost, latest & 0.600 [0.52, 0.67] & 0.49 & 0.71 & 0.153 & 0.23 \\
+ & XGBoost, history & 0.621 [0.54, 0.69] & 0.51 & 0.73 & 0.148 & 0.25 \\
+ & CNN, latest & 0.591 [0.51, 0.66] & 0.50 & 0.68 & 0.161 & 0.53 \\
+ & CNN, history & 0.606 [0.53, 0.67] & 0.52 & 0.70 & 0.165 & 0.53 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\figref{fig:results} and \tabref{tab:results} give the test results, and \figref{fig:diffs} the paired differences that answer the study's questions.
+
+\textbf{Learned monitors beat waiting.} In all three analyses, both history monitors beat the time rule, and every interval excludes zero: by 0.12--0.13 macro-F1 in the main study, 0.17--0.19 in the replication with the same design, and 0.06--0.07 with the replication's short-window design. All monitors score a window in well under a millisecond to a few milliseconds, far inside the 50\,ms of a game step.
+
+\textbf{The CNN does not beat XGBoost.} The paired difference CNN $-$ XGBoost (with history) is $+0.012$ $[-0.067, +0.085]$ in the main study, $-0.026$ $[-0.078, +0.024]$ and $-0.014$ $[-0.042, +0.011]$ in the replication. None of these intervals excludes zero, and the replication's point estimates favor the trees. On validation, XGBoost was ahead in both replication analyses with intervals excluding zero ($-0.052$ and $-0.031$), but those numbers also chose each monitor's threshold. The main hypothesis is not supported in either collection.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_differences.pdf}
+\caption{Paired differences in test macro-F1 on shared world resamples. Filled markers: the 95\% interval excludes zero. Learned monitors beat the time rule everywhere. CNN and XGBoost are indistinguishable everywhere. History helps clearly only in the replication with the main study's design.}
+\label{fig:diffs}
+\end{figure}
+
+\textbf{History helps by a different amount.} With the main study's design, history adds $+0.017$ (XGBoost) and $+0.018$ (CNN) in the main study, and neither interval excludes zero. On the replication's worlds the same design gains $+0.092$ $[+0.053, +0.135]$ and $+0.095$ $[+0.056, +0.138]$. With the replication's 1.6\,s window, the gain is small again ($+0.020$ and $+0.015$). \figref{fig:history} splits the gain by task. For dirt, history adds at most 0.03 F1 in every analysis. For logs, it adds 0.16--0.17 in the replication with the 24\,s design, against 0.02--0.04 in the main study. The disagreement between the studies is therefore a disagreement about logs.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_history_by_task.pdf}
+\caption{Gain from history (test F1 with history minus latest frame), by task. The studies agree on dirt; the replication's large gain is on logs.}
+\label{fig:history}
+\end{figure}
+
+\textbf{Where the errors are.} \figref{fig:errors} plots the share of steps on the wrong side of the threshold against time since the first completion, for the replication's history monitors. Before completion, errors are false alarms. They rise as completion approaches: the monitors anticipate a completion that is under way. After completion, errors are misses, and here the two designs differ for logs. With the 24\,s window, logs errors fall to about 15\% within 100 steps of completion. With the 1.6\,s window, they stay near 40\% for about 200 steps. In trials that never complete, the long window also halves the share of steps called complete (14--21\% against 29--43\%). \figref{fig:traces} shows four test trials chosen by a fixed rule. They include a typical failure, a CNN that is confident the dirt task is done at the very start of a trial and stops prematurely, while XGBoost on the same trial stops far too late.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_errors.pdf}
+\caption{Where the replication's history monitors err, pooled over test trials and three seeds. Left of zero: false alarms before the first completion. Right of zero: missed steps after it. The 24\,s window mostly shortens the delay before a logs completion is recognized, and it calls fewer steps complete in trials that never complete.}
+\label{fig:errors}
+\end{figure}
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_traces.pdf}
+\caption{Four test trials, replication with the main study's design, seed 0. Selection rule, fixed before plotting: for each category, the trial whose first completion is closest to the category's median, and for the never-completed category the lowest world seed. Shading: label 1. Hatching: the dirt count is back below four, while the label stays 1. Triangles: where each monitor's stopping rule stops the agent.}
+\label{fig:traces}
+\end{figure}
+
+\textbf{Stopping.} \tabref{tab:stopping} replays the stopping rule. The time rule stops every trial at $\tau$, including the 49 test trials that never complete, so 70\% of its stops are premature. The monitors cut premature stops to 16--31\%, at the cost of missing 12--21\% of completions and stopping later. The selected $k$ is large (80--320 steps): the monitors' probabilities are noisy at single-step resolution, and the rule trades delay for confidence.
+
+\begin{table}[!tb]
+\centering
+\small
+\caption{Stopping replay on test worlds (rates over trials, mean of three seeds; $k$ and the threshold chosen on validation). Extra steps: median steps from the first completion to the stop, among trials stopped at or after completion.}
+\label{tab:stopping}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Analysis & Monitor & Premature & Missed & Stopped after completion & Extra steps \\
+\midrule
+Both & Time rule & 0.70 & 0.00 & 0.59 & 147 \\
+\midrule
+\multirow{2}{*}{Main study's design} & XGBoost, history & 0.16 & 0.21 & 0.75 & 305 \\
+ & CNN, history & 0.23 & 0.18 & 0.76 & 180 \\
+\midrule
+\multirow{2}{*}{Our design} & XGBoost, history & 0.24 & 0.20 & 0.76 & 495 \\
+ & CNN, history & 0.31 & 0.12 & 0.81 & 407 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\textbf{What replicates.} Two conclusions survive a change of worlds, agent setup, encoder, mask, label definition and code. A monitor that looks at the game beats waiting, and the CNN is no better than boosted trees on the same window. The second result is in line with the tabular-data literature~\cite{grinsztajn2022tabular}. Once a window of frozen features is flattened, the trees lose nothing: the CNN's advantage, learning patterns over time, is available to the trees too, through the explicit positions of the window and the action totals.
+
+\textbf{What does not, and why.} The gain from history differs, and only on logs. Neither study made an error that explains it. Both selected on validation only and evaluated test once. Several candidate causes can be ruled in or out:
+\begin{itemize}
+  \item \emph{Label definition: ruled out.} Logs counts never fell back, so the replication's labels for logs are identical to the main study's definition.
+  \item \emph{Window length: part of it.} The replication's 1.6\,s design gains almost nothing from history, while the 24\,s design gains 0.09. The main study's pilot found the same on its own data: spacing 16 frames 32 steps apart, together with action totals, lifted validation macro-F1 from 0.59 to 0.68. Memory matters in both collections.
+  \item \emph{Where the memory comes from: open.} In the main study, the latest-frame monitors already had the action totals, and frames up to 480 steps back added only 0.02 on test. In the replication, those frames add 0.09. One explanation fits the setups. With an axe, the attack count is a good proxy for logs collected. Bare-handed in a forest, STEVE-1 also hits leaves, so the totals are a weaker proxy and seeing the trunk disappear carries the extra information. The encoder (MineCLIP vs.\ ResNet-18) and the PCA are other candidates.
+\end{itemize}
+A direct test would rerun the replication with ResNet-18 features. The ablation is cheap, but we have not run it.
+
+\textbf{Calibration.} The replication found that its CNN, stopped once per epoch, was badly overconfident. The main study's CNN thresholds (0.05) and its higher Brier scores than XGBoost suggest the same effect. F1 at a tuned threshold is barely affected, but Brier comparisons between the families should be read with this in mind. \chase{worth checking your CNN's best epoch.}
+
+\textbf{Deviations from the proposal.}
+\begin{itemize}
+  \item The dirt target is four instead of 16 in both studies, because no pilot trial reached 16.
+  \item The replication labels completion as an event rather than by the current count, for the reason given in \secref{sec:data}.
+  \item The stretch goal of stopping STEVE-1 online is replaced by an exactly equivalent offline replay.
+  \item The replication trained its trees on a GPU rather than a CPU.
+\end{itemize}
+All other elements ran as planned: world splits fixed before collection, at most six configurations per model, three seeds, thresholds on validation, a single test evaluation per analysis, the time rule in the main table, and a world bootstrap.
+
+\textbf{Limitations.}
+\begin{itemize}
+  \item Each study has only 50 test worlds, and per-task conclusions rest on 18--33 completed trials per task.
+  \item The two studies changed many settings at once, so their disagreement cannot be attributed to one cause.
+  \item Both studies use one agent and two short gathering tasks. Longer or compositional tasks, where visual evidence of progress is weaker, may favor memory even more.
+\end{itemize}
+
+% =============================================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+Task-completion monitors for STEVE-1 can be trained from masked frames, actions and elapsed time, and they beat a rule that only waits. In two independent collections, a temporal CNN did not outperform boosted trees given the same window, so the project's main hypothesis is not supported. What the monitor is shown mattered more than the model family. Seeing 24 seconds of spaced frames, together with a running account of actions, moved F1 far more than switching models did, and in the replication it is what made logs completions recognizable soon after they happened. Masking the inventory display is necessary: the raw hotbar alone predicts the label almost perfectly.
+
+\section*{Code and data}
+Code, configurations, the frozen world splits and all result tables are in \url{https://github.com/drzxcv/steve-monitor}:
+\begin{itemize}
+  \item main study: branches \texttt{main} and \texttt{masked-inputs-pilot};
+  \item replication: branch \texttt{forest-mineclip}.
+\end{itemize}
+The recorded trials (3.4\,GB of video for the replication) are kept by the authors. STEVE-1 samples its actions, so a new collection from the same seeds produces different trials.
+
+{\small
+\bibliographystyle{plainnat}
+\bibliography{refs}
+}
+
+% =============================================================================================
+\appendix
+\section{Additional details}
+\label{app:details}
+
+\textbf{Replication collection.} MineStudio at commit \texttt{278aa85}, STEVE-1 weights revision \texttt{34e18c2}, WSL2 Ubuntu 22.04 with CPU rendering. It ran 8 simulators on two RTX 4090s, about 89 steps/s in total. The 500 trials took 92 minutes. 34 resets exceeded MineStudio's 120\,s timeout under load and were re-collected. A reset fails before the first step, so a retry cannot depend on how the episode would have gone.
+
+\textbf{Pilot.} 12 pilot worlds, 24 trials per round:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Spawn, guidance & Logs reach 4 & Dirt \\
+\midrule
+World spawn, 4.0 & 2/12 & 0/12 reach 16 \\
+Forest, 4.0 & 2/12 & 0/12 reach 16 \\
+Forest, 7.0 & 8/12 & 8/12 reach 4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Replication models.}
+\begin{itemize}
+  \item \emph{XGBoost:} up to 2,000 trees, learning rate 0.05, subsample 0.8, column sample 0.5, and early stopping after 50 rounds on validation log-loss. The configurations searched for the replication's own design were depth 4, depth 6, and depth 8 with minimum child weight 5; the last was selected.
+  \item \emph{CNN:} AdamW with weight decay $10^{-4}$, batch 512, inputs standardized with training statistics. The configurations searched were 64 channels with dropout 0.1; 128 channels with dropout 0.2; and 64 channels with dropout 0.3 and learning rate $3\cdot10^{-4}$. The 128-channel one was selected.
+  \item \emph{Main study's design:} depth 4 and 128 channels, fixed.
+  \item \emph{Stopping rule:} $k$ was chosen from $\{1, 2, 3, 5, 10, 20, 40, 60, 80, 120, 160, 240, 320\}$ by fewest premature stops plus misses on validation.
+\end{itemize}
+
+\textbf{Procedural fixes} (decision D14 in the replication's plan). In the first training pass, every CNN's best checkpoint was its first epoch. A diagnostic that checks validation every 50 updates showed validation loss lowest near update 100 (BCE 0.64), rising to 1.7 by the end of the first epoch, while validation macro-F1 stayed at 0.64--0.66. Every stopping rule also selected $k=40$, the top of its original grid. Both runs were retrained with the fixes, and the first pass was never evaluated on test.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_completion_times.pdf}
+\caption{Replication: step at which each trial first reached four items, all splits, with the time rule's $\tau$ (chosen on validation).}
+\label{fig:completion}
+\end{figure}
+
+\end{document}
