@@ -1,6 +1,6 @@
 # Paper draft
 
-LaTeX source of the course report: the main study (Chase, `masked-inputs-pilot`) and its independent replication (this branch). `main.pdf` is the latest build.
+LaTeX source of the course report. It covers two scenarios: *equipped*, whose pipeline is on `main` and `masked-inputs-pilot`, and *forest*, whose pipeline is on this branch. `main.pdf` is the latest build.
 
 ## Build
 
@@ -20,6 +20,7 @@ On MiKTeX, add `--disable-installer` to each `pdflatex` call so a missing packag
 - `figures/mask.png`: `python scripts/figure_mask.py` (a pilot frame).
 - The pipeline diagram is TikZ code inside `main.tex`.
 
-## Notes for co-authors
+## Before submission
 
-Orange `[Chase: ...]` notes (`\chase{...}` in `main.tex`) mark statements about the main study that Chase should confirm before submission.
+- Orange `[verify: ...]` notes (`\verify{...}` in `main.tex`) mark statements about the equipped scenario's pipeline to confirm. Remove them all once checked.
+- If the course asks for an author-contributions statement, it should say who built and ran each scenario's pipeline.

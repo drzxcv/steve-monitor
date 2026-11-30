@@ -1,5 +1,8 @@
 """Figures for the paper (paper/figures/*.pdf), from tracked results plus local test predictions.
 
+The paper presents two scenarios: "equipped" (results/main_study, the masked-inputs-pilot branch)
+and "forest" (this branch), with a 24 s window in both and a 1.6 s window in the forest scenario.
+
     python scripts/make_paper_figures.py                # all figures
     python scripts/make_paper_figures.py results traces # some of them
 
@@ -30,10 +33,10 @@ RES, OUT = ROOT / "results", ROOT / "paper" / "figures"
 
 INK, INK2, MUTED, GRID, AXIS = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 SHADE = "#efeeea"
-ANALYSES = [  # key, legend label, color, marker
-    ("main_study", "Main study", "#2a78d6", "o"),
-    ("matched", "Replication, main study's design", "#eb6834", "s"),
-    ("ours", "Replication, our design", "#1baf7a", "D"),
+ANALYSES = [  # key, legend label, color, marker. The paper presents two scenarios (equipped, forest)
+    ("main_study", "Equipped, 24 s window", "#2a78d6", "o"),       # results/main_study (branch masked-inputs-pilot)
+    ("matched", "Forest, 24 s window", "#eb6834", "s"),            # runs/matched
+    ("ours", "Forest, 1.6 s window", "#1baf7a", "D"),              # runs/main
 ]
 MODEL_COLORS = {"xgb": "#6250d6", "tcn": "#008300"}
 MODEL_NAMES = {"xgb": "XGBoost", "tcn": "CNN"}
@@ -309,7 +312,7 @@ def fig_errors():
     edges = np.arange(-600, 601, 50)
     centers = (edges[:-1] + edges[1:]) / 2
     fig, axes = plt.subplots(2, 2, figsize=(FULL_W, 3.3), sharex=True, sharey=True)
-    for r, (run, design) in enumerate((("matched", "main study's design (24 s)"), ("main", "our design (1.6 s)"))):
+    for r, (run, design) in enumerate((("matched", "forest, 24 s window"), ("main", "forest, 1.6 s window"))):
         pred, info = load_predictions(run)
         keys = sorted({(str(a), int(b)) for a, b in zip(pred["task"], pred["seed"])})
         for c, task in enumerate(("logs", "dirt")):
