@@ -192,6 +192,11 @@ Append changes with a date and reason; don't rewrite earlier entries.
     - `configs/monitors_equipped_short.yaml`: 1.6 s window, configs searched on val.
     - Thresholds and k come from val; test is evaluated once per design after its val freeze.
   - **Leakage probe:** rerun on the equipped pilot worlds for the report. Every candidate region is already masked, so no decision depends on it.
+  - **Scenario comparison, fixed 2026-11-30 before any equipped data:** a paired world bootstrap (2,000 resamples, seed 20261125) that resamples the shared test worlds jointly for both scenarios. For each design it reports:
+    - each monitor's macro-F1, forest − equipped;
+    - the interaction Δhistory(forest) − Δhistory(equipped), where Δhistory = macro-F1(history) − macro-F1(latest), per model; the same per task as a secondary output.
+    - Implementation: `scripts/compare_scenarios.py`, from each run's `predictions_test.npz`.
+  - **Mechanism check (descriptive), fixed in advance:** in completed logs trials, the attack steps before the fourth log (median, 10th–90th percentile) in each scenario. The forest-scenario explanation predicts fewer attack steps and a tighter spread with an axe.
 
 ## What we changed from the proposal, and why
 
