@@ -197,6 +197,24 @@ Append changes with a date and reason; don't rewrite earlier entries.
     - the interaction Δhistory(forest) − Δhistory(equipped), where Δhistory = macro-F1(history) − macro-F1(latest), per model; the same per task as a secondary output.
     - Implementation: `scripts/compare_scenarios.py`, from each run's `predictions_test.npz`.
   - **Mechanism check (descriptive), fixed in advance:** in completed logs trials, the attack steps before the fourth log (median, 10th–90th percentile) in each scenario. The forest-scenario explanation predicts fewer attack steps and a tighter spread with an axe.
+  - *Collected 2026-11-30:*
+    - All 524 equipped trials. The first pass took 89.7 min for 487 trials.
+    - 36 reset timeouts plus 1 step timeout mid-episode. MineStudio's fallback then crashed with `TypeError: Cannot convert np.dtype into a dtype.`
+    - All 37 were re-collected with 4 workers (8.2 min). No trial is dropped, so retries can't select trials by outcome.
+    - Failure records: `runs/collect_equipped_failures.jsonl`.
+  - *Labels:*
+    - logs: 101/262 trials complete (39%), 20% positive steps;
+    - dirt: 100/262 complete (38%), 23% positive steps;
+    - the dirt count drops back in only 2 trials (forest: 46). With a shovel in hand, `use` on grass makes a path block instead of placing dirt.
+  - *Leakage probe on the equipped pilot worlds* (AUROC logs / dirt; `results/leakage_probe_equipped.json`):
+    - raw hotbar 0.97 / 0.98;
+    - masked hotbar 0.50 / 0.21;
+    - hand 0.61 / 0.74;
+    - toasts 0.46 / 0.49.
+    - The hand box would be masked under the rule here too, and it is. Masking the uninformative toast corner costs nothing.
+  - *Mechanism check result:*
+    - attack steps before the 4th log, median (10th–90th percentile): forest 550 (312–941, 3.0×); equipped 426 (178–907, 5.1×).
+    - Fewer with an axe, as predicted. But the spread is *not* tighter: the attack count is a loose progress signal in both scenarios. The explanation "the attack count tracks progress closely in the equipped scenario" is not supported.
 
 ## What we changed from the proposal, and why
 
