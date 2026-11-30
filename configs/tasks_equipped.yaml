@@ -1,0 +1,28 @@
+# Equipped scenario (docs/PLAN.md D15): the agent setup of the earlier equipped study
+# (branch masked-inputs-pilot, configs/default.yaml), recollected with this branch's collector:
+# random (world) spawn, the matching wooden tool given at the start, guidance 6.
+# Same 250 study worlds and frozen splits as the forest scenario (configs/tasks.yaml), so the
+# two scenarios are paired by world. Targets and episode length are identical.
+
+episode_max_steps: 1200
+
+tasks:
+  logs:
+    prompt: "chop tree"
+    target_count: 4
+    cond_scale: 6.0
+    spawn_biome: none
+    init_commands: ["/gamerule sendCommandFeedback false", "/give @s minecraft:wooden_axe"]
+  dirt:
+    prompt: "collect dirt"
+    target_count: 4
+    cond_scale: 6.0
+    spawn_biome: none
+    init_commands: ["/gamerule sendCommandFeedback false", "/give @s minecraft:wooden_shovel"]
+
+worlds:
+  n_seeds: 250
+  split_fractions: {train: 0.6, val: 0.2, test: 0.2}
+  split_rng_seed: 20261120
+  pilot_n_seeds: 12
+  pilot_rng_seed: 20261121

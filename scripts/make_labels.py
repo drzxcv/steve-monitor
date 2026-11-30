@@ -48,8 +48,9 @@ def label_trial(tdir: Path, target: int) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default="data/trials")
+    ap.add_argument("--tasks-config", default="configs/tasks.yaml")
     args = ap.parse_args()
-    cfg = yaml.safe_load((ROOT / "configs" / "tasks.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((ROOT / args.tasks_config).read_text(encoding="utf-8"))
     for task, task_cfg in cfg["tasks"].items():
         metas = [label_trial(d, int(task_cfg["target_count"]))
                  for d in sorted((ROOT / args.root / task).glob("*")) if (d / "meta.json").exists()]

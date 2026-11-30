@@ -1,0 +1,6 @@
+# Equipped scenario, 24 s window (docs/PLAN.md D15): the forest scenario's long-window analysis
+# (monitors_matched.yaml) unchanged, on the equipped recordings.
+base: monitors_matched.yaml
+run_name: equipped_long
+data_root: data/equipped
+tasks: configs/tasks_equipped.yaml

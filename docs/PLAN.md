@@ -180,6 +180,18 @@ Append changes with a date and reason; don't rewrite earlier entries.
   - Test macro-F1, history monitors: XGBoost 0.741, CNN 0.714 (main study's design); XGBoost 0.621, CNN 0.606 (our design). Time rule 0.546.
   - **Replicates:** both monitors beat the time rule in every analysis, and CNN − XGBoost is indistinguishable from 0 everywhere (the proposal's hypothesis is not supported).
   - **Differs:** with the main study's design on our worlds, history adds about 0.09 for both models (intervals exclude 0), against about 0.02 (n.s.) in the main study.
+- **D15 One pipeline, two scenarios: the equipped scenario is recollected here (2026-11-30, team decision).**
+  - The paper presents one pipeline in two scenarios. The equipped results on `masked-inputs-pilot` are no longer used: that data isn't available here, so this pipeline can't reproduce them, and comparing across pipelines confounds scenario with implementation.
+  - **Collection** uses this branch's collector with that study's agent setup (`configs/tasks_equipped.yaml`):
+    - world spawn; guidance 6.0; prompts "chop tree" and "collect dirt";
+    - a wooden axe (logs) or wooden shovel (dirt) given by `/give` before step 0, preceded by `/gamerule sendCommandFeedback false`, so no chat line appears;
+    - the tool reaches the inventory at step 3 (smoke test 2026-11-30).
+  - **Worlds:** the same 250 study worlds, splits and 12 pilot worlds as the forest scenario. The two scenarios are paired by world.
+  - **Analysis, fixed before collection:** the forest pipeline as frozen at G2, unchanged (labels D6, mask D4 including the hand box, MineCLIP + PCA, the D14 procedures), with both designs:
+    - `configs/monitors_equipped_long.yaml`: 24 s window, fixed configs;
+    - `configs/monitors_equipped_short.yaml`: 1.6 s window, configs searched on val.
+    - Thresholds and k come from val; test is evaluated once per design after its val freeze.
+  - **Leakage probe:** rerun on the equipped pilot worlds for the report. Every candidate region is already masked, so no decision depends on it.
 
 ## What we changed from the proposal, and why
 

@@ -47,13 +47,15 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=None, help="only the first N seeds of each split")
     ap.add_argument("--steps", type=int, default=None, help="override episode_max_steps (smoke tests)")
     ap.add_argument("--out", default="data/trials")
+    ap.add_argument("--tasks-config", default="configs/tasks.yaml",
+                    help="task protocol; configs/tasks_equipped.yaml for the equipped scenario (PLAN.md D15)")
     ap.add_argument("--lp-threads", type=int, default=4, help="Mesa software-renderer threads per simulator")
     ap.add_argument("--spawn-biome", default=None, help="pilot variants: override tasks.yaml (use 'none' for world spawn)")
     ap.add_argument("--cond-scale", type=float, default=None, help="pilot variants: override tasks.yaml")
     ap.add_argument("--prompt", default=None, help="pilot variants: override tasks.yaml (use with one --tasks entry)")
     args = ap.parse_args()
 
-    cfg = yaml.safe_load((ROOT / "configs" / "tasks.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((ROOT / args.tasks_config).read_text(encoding="utf-8"))
     splits = load_splits(ROOT / "configs" / "splits.json")
     tasks = args.tasks or list(cfg["tasks"])
     n_steps = args.steps or cfg["episode_max_steps"]
@@ -64,7 +66,8 @@ def main() -> None:
         biome = args.spawn_biome if args.spawn_biome is not None else t.get("spawn_biome")
         return {"prompt": args.prompt or t["prompt"],
                 "cond_scale": args.cond_scale if args.cond_scale is not None else float(t.get("cond_scale", 4.0)),
-                "spawn_biome": None if biome in (None, "none") else biome}
+                "spawn_biome": None if biome in (None, "none") else biome,
+                "init_commands": list(t.get("init_commands", []))}
 
     jobs = [
         {"task": task, "seed": seed, "split": split, **settings(task)}

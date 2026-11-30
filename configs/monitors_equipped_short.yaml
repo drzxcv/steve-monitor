@@ -1,0 +1,6 @@
+# Equipped scenario, 1.6 s window (docs/PLAN.md D15): the forest scenario's short-window analysis
+# (monitors.yaml, configs searched on val) unchanged, on the equipped recordings.
+base: monitors.yaml
+run_name: equipped_short
+data_root: data/equipped
+tasks: configs/tasks_equipped.yaml

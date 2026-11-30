@@ -114,7 +114,8 @@ class VideoWriter:
 
 
 def run_trial(sim, policy, *, task: str, seed: int, split: str, prompt: str, cond_scale: float,
-              n_steps: int, out_dir: Path, spawn_biome: str | None = None, extra_meta: dict | None = None) -> dict:
+              n_steps: int, out_dir: Path, spawn_biome: str | None = None, init_commands: list[str] | None = None,
+              extra_meta: dict | None = None) -> dict:
     import torch
 
     tmp = out_dir.with_name(out_dir.name + ".tmp")
@@ -127,6 +128,15 @@ def run_trial(sim, policy, *, task: str, seed: int, split: str, prompt: str, con
     sim.spawn_biome.value = spawn_biome
     sim.env.seed(seed)  # D7: MineStudio applies a seed to the next reset only, then forgets it
     obs, info = sim.reset()
+    # D15: per-trial setup commands, e.g. "/give @s minecraft:wooden_axe". Same mechanism as MineStudio's
+    # CommandsCallback (one chat step per command, then re-wrap), but per trial, because one simulator
+    # serves both tasks. These steps happen before step 0 and are not recorded.
+    for command in init_commands or []:
+        cmd_obs, _, _, cmd_info = sim.env.execute_cmd(command)
+        obs.update(cmd_obs)
+        info.update(cmd_info)
+    if init_commands:
+        obs, info = sim._wrap_obs_info(obs, info)
     reset_seconds = time.time() - t0
 
     with torch.inference_mode():
@@ -164,7 +174,8 @@ def run_trial(sim, policy, *, task: str, seed: int, split: str, prompt: str, con
                         inv_counts=inv_counts.reshape(n_steps, len(items)))
     meta = {
         "seed": seed, "task": task, "split": split, "prompt": prompt, "cond_scale": cond_scale,
-        "spawn_biome": spawn_biome, "T": n_steps, "inv_items": items, "action_columns": list(ACTION_COLUMNS),
+        "spawn_biome": spawn_biome, "init_commands": list(init_commands or []),
+        "T": n_steps, "inv_items": items, "action_columns": list(ACTION_COLUMNS),
         "gui_open_frames": int(gui_open.sum()),
         "reset_seconds": round(reset_seconds, 1), "step_seconds": round(step_seconds, 1),
         "steps_per_second": round(n_steps / step_seconds, 2),
