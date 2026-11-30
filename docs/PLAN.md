@@ -224,6 +224,21 @@ Append changes with a date and reason; don't rewrite earlier entries.
     | CNN latest / history | 0.659 / 0.591 | 0.615 / 0.622 |
 
     On val, history *hurts* the 24 s CNN here (−0.067 [−0.138, −0.002]). The pipeline is frozen, so this is reported as is. Test is evaluated once per design from the commit that adds this entry.
+  - **Test (2026-11-30), evaluated once per design from `bffdfad`.** Full numbers are in `results/equipped_{long,short}_test.json`; the scenario comparison is in `results/scenario_comparison.json`.
+    - Equipped test macro-F1:
+      - 24 s window: time rule 0.425; XGBoost 0.633 / 0.630 (latest / history); CNN 0.589 / 0.551.
+      - 1.6 s window: XGBoost 0.567 / 0.570; CNN 0.544 / 0.566.
+    - **Both scenarios:** learned monitors beat the time rule, and every interval excludes 0. The CNN never beats XGBoost: every interval includes 0, and every point estimate is ≤ 0.
+    - **Pre-registered interaction, 24 s window**, Δhistory(forest) − Δhistory(equipped):
+      - XGBoost +0.095 [+0.044, +0.147]; CNN +0.133 [+0.068, +0.197];
+      - logs +0.144 [+0.062, +0.242] and +0.173 [+0.062, +0.286];
+      - dirt +0.046 [−0.006, +0.106] and +0.093 [+0.017, +0.164].
+    - 1.6 s window: no interaction (+0.017, −0.007).
+    - Explanations checked:
+      - the pre-registered attack-count explanation is not supported (see above);
+      - an exploratory displacement check: median horizontal movement over 24 s in logs trials is 0.6 blocks equipped vs 0.4 forest, so "the agent moves away" is not supported either.
+    - The mechanism stays open: the scenarios bundle spawn, tool, guidance and prompt.
+  - The paper (`paper/`) reports this two-scenario study only.
 
 ## What we changed from the proposal, and why
 

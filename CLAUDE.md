@@ -2,15 +2,17 @@
 
 Course project: task-completion monitors (XGBoost vs. a small causal CNN) for STEVE-1 gameplay recorded with MineStudio. Read [docs/PLAN.md](docs/PLAN.md) first: schedule, decisions D1–D14, data contract. Record decision changes there with a date and reason. Target: Tue 2026-12-01.
 
-## Two pipelines, one repository
-- Chase's main study lives on `main` and `masked-inputs-pilot` (package `mcmon`). This branch, `forest-mineclip`, is an independent replication of it (PLAN.md D13). The two histories are unrelated: never merge or force-push across them without the team's decision.
-- `results/REPLICATION.md` summarizes both studies. `results/main_study/` holds copies of Chase's result tables.
-- `paper/` holds the LaTeX report. Figures come from `scripts/make_paper_figures.py`. Build in `paper/` with `pdflatex main; bibtex main; pdflatex main; pdflatex main`, adding `--disable-installer` on MiKTeX so a missing package fails instead of downloading.
+## Branches and the study
+- This branch, `forest-mineclip`, holds the full study: one pipeline in two scenarios on the same 250 worlds (PLAN.md D15).
+  - forest: `data/`, runs `matched` (24 s window) and `main` (1.6 s window);
+  - equipped: `data/equipped/`, runs `equipped_long` and `equipped_short`.
+- Chase's separate earlier pipeline lives on `main` and `masked-inputs-pilot` (package `mcmon`). The paper doesn't use it. The histories are unrelated: never merge or force-push across them without the team's decision.
+- `results/RESULTS.md` summarizes the results. `paper/` holds the LaTeX report, whose figures come from `scripts/make_paper_figures.py`. Build in `paper/` with `pdflatex main; bibtex main; pdflatex main; pdflatex main`, adding `--disable-installer` on MiKTeX so a missing package fails instead of downloading.
 
 ## Rules that protect the results
 - Monitor inputs are masked-frame features, past actions, task id and elapsed time only. Never inventory counts, unmasked HUD pixels or future steps.
 - `configs/splits.json` is frozen: never regenerate or edit it. Pilot seeds are disjoint from the study worlds.
-- Configs and thresholds are chosen on val. Test metrics are computed once, after G2. G2 is done for both replication runs (commit `e2e1b62`): don't rerun `evaluate.py` on test. Anything new is exploratory and runs on val.
+- Configs and thresholds are chosen on val. Test metrics are computed once, after G2. G2 and the single test evaluation are done for all four runs (forest: `e2e1b62`; equipped: `bffdfad`): don't rerun `evaluate.py` on test. Anything new is exploratory and runs on val.
 - Both monitors get identical features, history length and samples. The time-only baseline stays in the main results table.
 
 ## Environment

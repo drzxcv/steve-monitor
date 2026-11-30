@@ -7,12 +7,12 @@ Deautaun Ross and Chase Calodney · Track 4: Applied Deep Learning Investigation
 - Proposal: [docs/project_proposal.pdf](docs/project_proposal.pdf)
 - Plan, decisions and data format: [docs/PLAN.md](docs/PLAN.md)
 
-This branch (`forest-mineclip`) is an independent replication of the main study on `main`. It uses other worlds, forest spawns, MineCLIP features and labels that stay complete once the target is reached (PLAN.md D13).
+This branch (`forest-mineclip`) holds the full study: one pipeline evaluated in two scenarios recorded on the same 250 worlds (PLAN.md D15). In the **equipped** scenario the agent starts at world spawn with a wooden axe or shovel. In the **forest** scenario it starts in a forest, empty-handed.
 
-**Results:** see [results/REPLICATION.md](results/REPLICATION.md).
-- The learned monitors beat the time-only rule in every analysis.
-- CNN and XGBoost are statistically indistinguishable.
-- With the main study's 24-second input window, history adds about 0.09 macro-F1. The main study measured about 0.02.
+**Results:** see [results/RESULTS.md](results/RESULTS.md); the paper is [paper/main.pdf](paper/main.pdf).
+- The learned monitors beat the time-only rule in both scenarios.
+- The CNN never beats XGBoost.
+- With a 24-second input window, history adds about 0.09 macro-F1 in the forest scenario and nothing in the equipped one. The pre-registered paired interaction excludes 0.
 
 ## Setup (Windows host + WSL2)
 
@@ -33,6 +33,22 @@ python scripts/make_labels.py                                  # labels from the
 python scripts/leakage_probe.py --split pilot                  # which screen regions predict the label (PLAN D4)
 python scripts/extract_features.py                             # MineCLIP features, HUD band and toasts masked
 python scripts/extract_features.py --mask hud,toasts,hand --name mineclip_hand   # also masks the held item
+```
+
+The commands above record the forest scenario into `data/`. The equipped scenario uses its own task file and data folder:
+
+```
+python scripts/collect.py --split pilot train val test --workers 8 --out data/equipped/trials --tasks-config configs/tasks_equipped.yaml
+python scripts/make_labels.py --root data/equipped/trials --tasks-config configs/tasks_equipped.yaml
+python scripts/extract_features.py --root data/equipped/trials --features data/equipped/features --mask hud,toasts,hand --name mineclip_hand
+```
+
+Training and evaluation take `--config`: `monitors_matched.yaml` (forest, 24 s), `monitors.yaml` (forest, 1.6 s), `monitors_equipped_long.yaml` and `monitors_equipped_short.yaml`. Then, after test:
+
+```
+python scripts/export_predictions.py --split test --config <config>   # per run, for figures and the comparison
+python scripts/compare_scenarios.py                                    # paired cross-scenario bootstrap
+python scripts/make_paper_figures.py                                   # paper/figures
 ```
 
 ## Layout

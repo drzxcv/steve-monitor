@@ -157,7 +157,7 @@ def fig_results():
         dot_whisker(ax, [m for m, _ in MONITORS], values)
         ax.set_yticklabels([n for _, n in MONITORS][::-1])
         ax.set_title(dlabel)
-        ax.set_xlim(0.38, 0.86)
+        ax.set_xlim(0.32, 0.86)
         ax.set_xlabel("Test macro-F1")
     scenario_legend(fig, bbox_to_anchor=(0.5, 0.98))
     fig.tight_layout(w_pad=2.0, rect=(0, 0, 1, 0.94))
@@ -201,8 +201,8 @@ def fig_history_by_task():
     hi = max(a.get_xlim()[1] for a in axes)
     for ax in axes:
         ax.set_xlim(min(lo, -0.02), hi)
-    scenario_legend(fig, bbox_to_anchor=(0.5, 0.97))
-    fig.tight_layout(w_pad=2.5, rect=(0, 0, 1, 0.9))
+    scenario_legend(fig, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(w_pad=2.5, rect=(0, 0, 1, 0.93))
     save(fig, "fig_history_by_task")
 
 
@@ -231,8 +231,8 @@ def fig_leakage():
         ax.set_yticklabels([r[1] for r in regions][::-1])
         ax.set_xlabel("Out-of-fold AUROC")
         style(ax, "x")
-    scenario_legend(fig, bbox_to_anchor=(0.5, 0.97))
-    fig.tight_layout(w_pad=2.5, rect=(0, 0, 1, 0.9))
+    scenario_legend(fig, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(w_pad=2.5, rect=(0, 0, 1, 0.93))
     save(fig, "fig_leakage")
 
 
@@ -297,7 +297,7 @@ def fig_traces():
     panels = [("equipped", pick(tables["equipped"], "logs", False), "Equipped, logs"),
               ("forest", pick(tables["forest"], "logs", False), "Forest, logs"),
               ("equipped", pick(tables["equipped"], "dirt", False), "Equipped, dirt"),
-              ("forest", pick(tables["forest"], "dirt", True), "Forest, dirt (count falls back below 4)")]
+              ("forest", pick(tables["forest"], "dirt", True), "Forest, dirt, count falls back")]
     fig, axes = plt.subplots(2, 2, figsize=(FULL_W, 3.5), sharex=True, sharey=True)
     for ax, (sc, tr, title) in zip(axes.T.flat, panels):
         pred, info = load_predictions(sc, "long")
@@ -355,17 +355,19 @@ def fig_dynamics():
             share = np.arange(1, len(vals) + 1) / len(rows)          # share of ALL trials, so never-completed show
             ax.step(np.concatenate([[0], vals]), np.concatenate([[0], share]), where="post", color=color,
                     linewidth=1.6, label=label)
-        if col == "attack_steps_to_target":
-            ax.axvline(240, color=MUTED, linewidth=0.8, zorder=1)
-            ax.text(250, 0.02, "bare-hand\nminimum", color=MUTED, fontsize=6.2, va="bottom")
+        if col == "attack_steps_to_target":       # least attack steps for 4 logs: ~30 per log with an axe, ~60 by hand
+            for x, label, y in ((120, "axe minimum", 0.97), (240, "bare-hand minimum", 0.86)):
+                ax.axvline(x, color=MUTED, linewidth=0.8, zorder=1)
+                ax.text(x + 12, y, label, color=MUTED, fontsize=6.2, va="top", zorder=3,
+                        bbox=dict(facecolor="white", edgecolor="none", pad=0.5))
         ax.set_title(title, fontsize=7.5)
         ax.set_xlim(0, 1200)
         ax.set_ylim(0, 1)
         ax.set_xlabel("Steps")
         style(ax, "y")
     axes[0].set_ylabel("Share of trials")
-    scenario_legend(fig, bbox_to_anchor=(0.5, 0.97))
-    fig.tight_layout(w_pad=1.5, rect=(0, 0, 1, 0.9))
+    scenario_legend(fig, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(w_pad=1.5, rect=(0, 0, 1, 0.93))
     save(fig, "fig_dynamics")
 
 
