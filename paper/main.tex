@@ -147,8 +147,8 @@ Each design also has a \emph{latest} variant ($H=1$), which tells us whether his
 \textbf{Causal CNN.} Three 1-D convolutions, as proposed, run along the window, followed by a linear head.
 \begin{itemize}
   \item \emph{Causal:} the layers are padded on the left only, so the output at step $t$ never depends on later steps. A deployed monitor cannot see the future.
-  \item \emph{Dilated:} the layers have dilations 1, 2 and 4, so each layer looks twice as far back as the one before. Three small layers then cover a long window: the receptive field is $1 + (k-1)(1+2+4)$ steps for kernel width $k$.
-  \item \emph{Sized to the window:} we choose the smallest $k$ that covers it, $k=4$ (22 steps $\geq 16$) and $k=6$ (36 $\geq 32$). Without dilations, three layers of width 4 would see only the last 10 positions, and history beyond them could never reach the output.
+  \item \emph{Dilated:} the layers have dilations 1, 2 and 4, so each layer looks twice as far back as the one before. Three small layers then cover a long window: the receptive field is $1 + (k-1)(1+2+4)$ window positions for kernel width $k$.
+  \item \emph{Sized to the window:} we choose the smallest $k$ that covers it: $k=4$ reaches 22 positions ($\geq 16$) and $k=6$ reaches 36 ($\geq 32$). Without dilations, three layers of width 4 would see only the last 10 positions, and history beyond them could never reach the output.
 \end{itemize}
 The head reads the newest position, the one that has seen the whole window.
 
