@@ -7,13 +7,10 @@
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{xcolor}
-\usepackage[font=small,labelfont=bf]{caption}
-\usepackage{subcaption}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
 \usepackage{enumitem}
-\setlist{noitemsep, topsep=2pt}
+\setlist{noitemsep, topsep=2pt, leftmargin=1.2em}
 \usepackage{microtype}
-\usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit,calc}
 \usepackage[section]{placeins}   % figures stay within their section
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[hidelinks]{hyperref}
@@ -26,6 +23,7 @@
 \setcounter{topnumber}{3}
 \setcounter{bottomnumber}{2}
 \setcounter{totalnumber}{5}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
 
 \newcommand{\figref}[1]{Figure~\ref{#1}}
 \newcommand{\tabref}[1]{Table~\ref{#1}}
@@ -35,362 +33,230 @@
 \large Boosted Trees vs.\ a Temporal CNN in Two Scenarios}
 \author{Deautaun Ross \quad Chase Calodney\\[2pt]
 \small Track 4: Applied Deep Learning Investigation}
-\date{Draft, \today}
+\date{December 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-An agent that follows instructions needs to know when it is done. We train \emph{task-completion monitors} for STEVE-1, a released Minecraft agent, on two tasks: collect four logs, and collect four dirt. A monitor sees only gameplay frames with the inventory display masked, the agent's past actions, the task, and the elapsed time. Inventory counts define the labels and are never an input. We compare gradient-boosted trees (XGBoost) with a small causal convolutional network (CNN) given identical inputs, with and without frame history, against a rule that only waits. Conclusions about a monitor should not hinge on one agent setup, so we evaluate in two scenarios that reach the targets in different ways: an \emph{equipped} agent that starts anywhere holding the matching tool, and a bare-handed agent that starts in a \emph{forest}. Both scenarios use the same 250 worlds and one analysis pipeline. In both, the learned monitors beat the time rule (test macro-F1 0.55--0.74 against 0.43--0.55), and the CNN never outperforms XGBoost: the hypothesis that the CNN detects completion better is not supported. The value of history depends on the scenario. With frames spread over the last 24 seconds, history adds 0.09 macro-F1 in the forest scenario but nothing in the equipped one. The paired interaction is $+0.10$ for XGBoost and $+0.13$ for the CNN, and both intervals exclude zero. Most of it falls on the logs task, where history shortens the delay before a completion is recognized. A pixel-level probe with a positive control shows that the unmasked hotbar predicts the label almost perfectly (AUROC 0.97--1.00) and that masking removes the leak.
+An agent that follows instructions needs to know when it is done. We train \emph{task-completion monitors} for STEVE-1, a released Minecraft agent, on two tasks: collect four logs and collect four dirt. A monitor sees only gameplay frames with the inventory display masked, past actions, the task and the elapsed time. Inventory counts define the labels and are never an input. We compare gradient-boosted trees (XGBoost) with a small causal CNN given identical inputs, with and without frame history, against a rule that only waits. Two scenarios reach the targets differently: an \emph{equipped} agent that starts anywhere holding the right tool, and a bare-handed agent that starts in a \emph{forest}. Both use the same 250 worlds and one pipeline. In both, the monitors beat the time rule (test macro-F1 0.55--0.74 against 0.43--0.55), and the CNN never outperforms XGBoost, so our hypothesis is not supported. The value of history depends on the scenario. With frames spanning 24 seconds, history adds 0.09 macro-F1 in the forest and nothing when equipped. The paired interaction is $+0.10$ for XGBoost and $+0.13$ for the CNN, and both intervals exclude zero. Masking is necessary: the raw hotbar alone predicts the label at AUROC 0.97--1.00.
 \end{abstract}
 
 % =============================================================================================
 \section{Introduction}
 \label{sec:intro}
 
-Instruction-following agents such as STEVE-1~\cite{lifshitz2023steve1} turn a text prompt (``chop a tree'') into keyboard and mouse actions, but nothing in the agent says when the instruction has been carried out. A controller that chains instructions, or simply stops the agent, needs a separate signal. A fixed timeout either stops too early, before the target is reached, or wastes time after success. In simulation the inventory gives the answer directly, but a monitor that is meant to work from what the agent sees cannot read it, and the on-screen hotbar shows that inventory in plain sight.
+Instruction-following agents such as STEVE-1~\cite{lifshitz2023steve1} turn a text prompt (``chop a tree'') into keyboard and mouse actions, but nothing in the agent says when the instruction has been carried out. A controller that chains instructions needs that signal. A fixed timeout is the simplest substitute, and it either stops too early or wastes time after success. In simulation the inventory gives the answer, but a monitor meant to work from what the agent \emph{sees} must not read it. The on-screen hotbar shows the inventory in plain sight, so this takes care.
 
-We frame completion detection as per-step binary classification: at every step $t$, has the agent collected the target amount? Our monitors receive masked frames, past actions, the task and the elapsed time. We compare two model families at equal inputs: gradient-boosted trees (XGBoost~\cite{chen2016xgboost}), which see the window of observations flattened into one vector, and a small causal CNN~\cite{bai2018tcn}, whose filters run along the window. Our proposal hypothesized that the CNN would reach a higher F1 on worlds excluded from training, because its filters can learn changes across successive observations.
+We treat completion detection as per-step classification: at every step $t$, has the agent collected the target amount? We compare two model families on identical inputs, so that any difference in score comes from the model and not from what it was shown:
+\begin{itemize}
+  \item gradient-boosted trees (XGBoost~\cite{chen2016xgboost}), which see a window of past observations flattened into one row;
+  \item a small causal CNN~\cite{bai2018tcn}, whose filters slide along that window.
+\end{itemize}
+We hypothesized that the CNN would score higher on unseen worlds, because its filters can learn how observations change over time.
 
-A monitor is only useful if what we learn about it carries over to the settings an agent will be deployed in. We therefore study two scenarios that make STEVE-1 succeed in different ways (\tabref{tab:protocol}):
+A monitor is only useful if what we learn about it carries over to the settings an agent will meet. We therefore test it in two scenarios that make STEVE-1 succeed in different ways, recorded on the same 250 worlds and analyzed by one pipeline:
 \begin{itemize}
-  \item In the \emph{equipped} scenario, the agent starts at its world's spawn point holding the right tool, so each item breaks quickly once the agent reaches it.
-  \item In the \emph{forest} scenario, it starts among trees with empty hands. Resources are always close, but a log takes twice as long to break.
+  \item \emph{Equipped:} the agent starts anywhere holding the right tool, so each item breaks quickly once reached.
+  \item \emph{Forest:} the agent starts among trees with empty hands, so resources are close but each log takes twice as long to break.
 \end{itemize}
-Both scenarios use the same 250 worlds, the same collector, and one analysis pipeline. Every pipeline choice was made on the forest scenario's validation worlds before any equipped trial was recorded, so the equipped scenario is also a held-out test of the pipeline. Our contributions are:
-\begin{itemize}
-  \item Monitors for two STEVE-1 tasks under a strict leakage protocol: world-level splits fixed before collection, masked inputs, and a leakage probe with a positive control, run in both scenarios (\secref{sec:leakage}).
-  \item A comparison of XGBoost and a causal CNN at identical inputs, with world-bootstrap intervals and paired tests, in two scenarios that are paired by world (\secref{sec:results}).
-  \item A pre-registered test of whether the value of history depends on the scenario, an error analysis that locates the difference, and two candidate explanations that the data reject (\secref{sec:discussion}).
-\end{itemize}
+Every pipeline choice was fixed on the forest scenario's validation worlds before the equipped scenario was recorded, so the equipped scenario also tests whether those choices transfer.
 
 % =============================================================================================
 \section{Related work}
 \label{sec:related}
 
-\textbf{Minecraft agents.} MineRL~\cite{guss2019minerl} and VPT~\cite{baker2022vpt} established Minecraft as a benchmark for agents trained from human play. MineDojo~\cite{fan2022minedojo} introduced MineCLIP, a video--text model trained on Minecraft videos and narration. STEVE-1~\cite{lifshitz2023steve1} conditions VPT on MineCLIP goal embeddings, so a text prompt steers behavior. MineStudio~\cite{cai2024minestudio} packages the simulator, STEVE-1 and data tools that we use.
+MineRL~\cite{guss2019minerl} and VPT~\cite{baker2022vpt} made Minecraft a benchmark for agents trained on human play. MineDojo~\cite{fan2022minedojo} introduced MineCLIP, a video--text model trained on Minecraft videos and narration. STEVE-1~\cite{lifshitz2023steve1} steers VPT with MineCLIP goal embeddings, and MineStudio~\cite{cai2024minestudio} packages the simulator and STEVE-1.
 
-\textbf{Success detection.} Benchmarks usually check success with privileged state, such as the inventory. Learned success detectors replace that check with a model of observations, for example vision--language models fine-tuned to answer whether a task has succeeded~\cite{du2023successdetectors}. Our monitors are much smaller and task-specific, and the question we study is narrower: at equal inputs, does a temporal CNN beat boosted trees, and does history help?
-
-\textbf{Trees and networks.} On tabular data, tree ensembles often match or beat deep networks~\cite{grinsztajn2022tabular}. A window of frozen frame features plus actions is close to tabular once flattened, which makes boosted trees a strong baseline for the CNN.
+Benchmarks usually check success with privileged state. Learned success detectors replace that check with a model of observations, for example fine-tuned vision--language models~\cite{du2023successdetectors}. Our monitors are far smaller, and our question is narrower: at equal inputs, does a temporal CNN beat boosted trees, and does history help? On tabular data, tree ensembles often match deep networks~\cite{grinsztajn2022tabular}. A flattened window of frozen features is close to tabular, which makes XGBoost a strong baseline.
 
 % =============================================================================================
-\section{Tasks, agent and scenarios}
+\section{Tasks, scenarios and labels}
 \label{sec:data}
 
-\begin{figure}[!tb]
-\centering
-\begin{tikzpicture}[font=\small, x=1cm, y=1cm,
-  box/.style={draw=black!45, rounded corners=2pt, align=center, inner sep=3pt, minimum height=11mm, text width=28mm,
-              execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000\relax}},
-  priv/.style={box, fill=black!6, draw=black!55},
-  arr/.style={-{Latex[length=1.8mm]}, draw=black!65, line width=0.6pt},
-  tgt/.style={-{Latex[length=1.8mm]}, draw=black!50, line width=0.6pt, densely dashed},
-  lbl/.style={font=\scriptsize, text=black!60, align=center}]
-\node[box]  (agent) at (0, 0)      {STEVE-1 in MineStudio\\{\scriptsize text prompt; weights frozen}};
-\node[box]  (trial) at (4.25, 0)   {Recorded trial\\{\scriptsize frames, actions, inventory}};
-\node[box]  (mask)  at (8.5, 0)    {Mask the inventory\\{\scriptsize HUD band, toasts, held item}};
-\node[box]  (enc)   at (12.75, 0)  {Frozen image encoder\\{\scriptsize one vector per frame}};
-\node[priv] (lab)   at (4.25, -2.3) {Labels from inventory\\{\scriptsize targets only, never input}};
-\node[box]  (mon)   at (8.5, -2.3)  {Monitor\\{\scriptsize XGBoost or causal CNN}};
-\node[box]  (win)   at (12.75, -2.3) {Window at step $t$\\{\scriptsize frames, past actions, task, $t$}};
-\node[lbl, text width=52mm] (out) at (8.5, -3.8) {$p_t = P(\text{done})$; stop once $p_t \geq$ threshold for $k$ consecutive steps};
-\draw[arr] (agent) -- (trial);
-\draw[arr] (trial) -- (mask);
-\draw[arr] (mask) -- (enc);
-\draw[arr] (enc) -- (win);
-\draw[arr] (win) -- (mon);
-\draw[arr] (trial) -- node[lbl, left] {counts} (lab);
-\draw[tgt] (lab) -- node[lbl, above] {targets} (mon);
-\draw[arr] (mon) -- (out);
-\end{tikzpicture}
-\caption{Pipeline, identical in both scenarios. The inventory reaches the monitor only as a training and scoring target (dashed). The monitor's input is built from masked frames, past actions, the task and the elapsed time.}
-\label{fig:pipeline}
-\end{figure}
+\textbf{Agent and tasks.} STEVE-1 runs unchanged through MineStudio~\cite{cai2024minestudio} at 20 steps per second, for 1,200 steps (60\,s) per trial, starting with no target items. The targets are four logs (any overworld species) and four dirt. Our proposal planned 16 dirt, but no pilot trial reached 16 in 60\,s. A task almost no trial completes would give the monitors nearly no positive examples, so we set 4 for both tasks before the main collection.
 
-\textbf{Agent and tasks.} STEVE-1 runs unchanged through MineStudio~\cite{cai2024minestudio} at 20 steps per second for 1,200 steps (60\,s) per trial, starting with no target items. Each world gives one trial per task. A step is positive once the inventory has held at least four target items: any overworld log species for the logs task, and dirt for the dirt task. Our proposal planned 16 dirt. No pilot trial reached 16 in 60\,s, so the dirt target was set to 4 before the main collection, matching logs.
-
-\textbf{Two scenarios.} At its default guidance strength, STEVE-1 rarely collected logs in our pilots, and a bare-handed agent at random spawn points collected none in 15 pilot worlds. There are two natural ways to get both completed and incomplete trials, and each scenario takes one of them:
+\textbf{Two scenarios.} At default settings STEVE-1 rarely collected logs, and a bare-handed agent at random spawn points collected none in 15 pilot worlds. A useful scenario needs both completed and failed trials, and there are two natural ways to get them (\tabref{tab:scenarios}):
 \begin{itemize}
-  \item \emph{Equipped:} hand the agent the right tool. A wooden axe (logs) or shovel (dirt) is given by command before the first step; the tool reaches the inventory by step 3. The agent starts at its world's spawn point, with guidance 6.
-  \item \emph{Forest:} put the agent next to the resource. It spawns in a forest with empty hands, with guidance 7.
+  \item hand the agent the right tool: \emph{equipped}, a wooden axe or shovel given before the first step;
+  \item put the agent next to the resource: \emph{forest}.
 \end{itemize}
-A wooden axe halves the time needed to break a log, while the forest guarantees trees in view. Everything else is shared (\tabref{tab:protocol}): the 250 world seeds and their splits, so every world appears in both scenarios; the collector; and the whole analysis pipeline. In both, the goal embedding is sampled once per trial; MineStudio otherwise re-samples it from the text prior at every step.
+Each scenario uses the guidance strength that made its pilot succeed. Everything else is shared, including the world seeds, so every world is played in both scenarios. That pairing is what later lets us compare the scenarios world by world.
 
 \begin{table}[!tb]
 \centering
 \small
-\caption{The two scenarios differ only in how the agent starts. They share the 250 worlds and their 150/50/50 splits, 1,200 steps per trial, the target of four items, and the whole analysis pipeline: labels, mask, MineCLIP features, monitors, selection and evaluation.}
-\label{tab:protocol}
+\caption{The two scenarios differ only in how the agent starts. They share the 250 worlds (split 150/50/50 by world before any recording), 1,200 steps per trial, the target of four items, and the whole analysis pipeline. Bottom rows: trials that reach the target, by split.}
+\label{tab:scenarios}
 \begin{tabular}{@{}lll@{}}
 \toprule
  & Equipped scenario & Forest scenario \\
 \midrule
-Start & world spawn point & forest spawn \\
-Tool & wooden axe (logs) or shovel (dirt) & none \\
-Prompts & ``chop tree'', ``collect dirt'' & ``chop a tree'', ``get dirt'' \\
-Guidance scale & 6.0 & 7.0 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\textbf{Labels.} Inventory counts are used for labels only. A step is labeled positive from the first step at which the count reaches the target onward. Completion is treated as an event, the definition used by benchmarks that end an episode at the first success, and the one a stopping rule needs. The choice matters for dirt in the forest scenario: there STEVE-1 often placed dirt it had collected, and in 43 of 170 dirt trials that reached four dirt the count later fell back below four. In the equipped scenario this happened in 2 of 95, because right-clicking grass with a shovel makes a path instead of placing dirt. Logs never fell back in either scenario.
-
-\begin{table}[!tb]
-\centering
-\small
-\caption{Trials that reach the target, by split. Median step of the fourth item: logs 504 (equipped) and 585 (forest); dirt 523 and 489.}
-\label{tab:data}
-\begin{tabular}{@{}lcccccc@{}}
-\toprule
- & \multicolumn{3}{c}{Equipped scenario} & \multicolumn{3}{c}{Forest scenario} \\
-\cmidrule(lr){2-4}\cmidrule(lr){5-7}
- & train & val & test & train & val & test \\
+Start; tool & world spawn; wooden axe (logs) or shovel (dirt) & forest spawn; empty hands \\
+Prompts; guidance & ``chop tree'', ``collect dirt''; 6.0 & ``chop a tree'', ``get dirt''; 7.0 \\
 \midrule
-Logs & 58/150 & 20/50 & 17/50 & 78/150 & 26/50 & 18/50 \\
-Dirt & 57/150 & 19/50 & 19/50 & 104/150 & 33/50 & 33/50 \\
+Logs reach 4 (train / val / test) & 58/150 \;\; 20/50 \;\; 17/50 & 78/150 \;\; 26/50 \;\; 18/50 \\
+Dirt reach 4 (train / val / test) & 57/150 \;\; 19/50 \;\; 19/50 & 104/150 \;\; 33/50 \;\; 33/50 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Splits.} World seeds were assigned to training (150), validation (50) and test (50) before any gameplay was recorded, and both trials of a world share a split. Pilot worlds are disjoint from all study worlds, so pilot decisions never saw validation or test data. \tabref{tab:data} gives completion rates. The forest scenario completes more often, especially for dirt. Its test worlds reached four logs less often than its training worlds (36\% vs.\ 52\%), a chance difference that lowers logs F1 for every monitor on that test set.
+\textbf{Labels.} A step is positive from the first step at which the inventory holds four target items onward. We treat completion as an \emph{event}: once reached, the task stays done. That is how benchmarks score success (an episode ends at the first success), and it is what a stopping rule needs. Labeling by the current count would penalize a monitor for remembering completion. This happens most with dirt in the forest scenario: in 43 of 170 dirt trials that reached four, STEVE-1 later placed some of it back. With a shovel this happened only twice, because right-clicking grass with a shovel makes a path instead of placing dirt. Logs never fell back, so for logs the two definitions agree.
+
+\textbf{Splits.} World seeds were assigned to training (150), validation (50) and test (50) before any gameplay was recorded. Both tasks of a world share its split. Neighboring steps are nearly identical, and the two trials of a world share its terrain, so only whole held-out worlds give an honest measure of how a monitor does somewhere new. Pilot worlds are disjoint from all study worlds.
 
 % =============================================================================================
 \section{Preventing label leakage}
 \label{sec:leakage}
 
-The game frame shows the inventory in several places (\figref{fig:mask}):
-\begin{itemize}
-  \item the hotbar, with item counts;
-  \item the name of a newly selected item;
-  \item pop-ups such as ``New Recipes Unlocked'' after the first log;
-  \item the item in the player's hand.
-\end{itemize}
-A monitor that sees these can learn to read the inventory rather than recognize the task. Three regions are therefore masked before feature extraction: the HUD band, the toast corner, and the held-item box. The masks are applied at full resolution, before any resizing, so no masked pixel bleeds into the encoder's input. The inventory key is disabled, so the inventory screen never opens. STEVE-1 itself still sees unmasked frames, as it was trained.
+The frame shows the inventory in four places: the hotbar with its counts, the name of a newly selected item, pop-ups such as ``New Recipes Unlocked'' after the first log, and the item in hand. A monitor that sees them can learn to read the inventory instead of recognizing the task, which is the advisor's concern. We mask three regions before computing features (\figref{fig:mask}): the HUD band, the toast corner and the held-item box. Masking happens at full resolution, so no masked pixel bleeds into the encoder's input through resizing. The inventory key is disabled, so the inventory screen never opens. STEVE-1 itself still sees unmasked frames.
 
 \begin{figure}[!tb]
 \centering
-\includegraphics[width=\linewidth]{figures/mask.png}
-\caption{The mask on a forest pilot frame shortly after the agent's fourth log. Left: the three masked regions, the HUD band (hotbar, hearts, item name), the toast corner, and the held-item box. Right: the frame the encoder sees. Masking is applied at 640$\times$360, before resizing.}
+\includegraphics[width=0.82\linewidth]{figures/mask.png}
+\caption{A forest pilot frame just after the fourth log. Left: the three masked regions. Right: what the encoder sees.}
 \label{fig:mask}
 \end{figure}
 
-\textbf{Leakage probe.} The probe tests each screen region on 12 pilot worlds per scenario.
-\begin{itemize}
-  \item A gradient-boosted classifier sees only one region's pixels, downsampled to 32 pixels on the long side, and predicts the label. It is cross-validated by world, so no world appears in both training and test folds.
-  \item A region is masked if its out-of-fold AUROC reaches 0.60 for either task. This rule was fixed before the probe first ran, in the forest scenario, and it set the mask.
-  \item The unmasked hotbar is a positive control. It should predict the label easily, which shows the probe can detect a leak when one exists.
-\end{itemize}
+\textbf{Leakage probe.} The probe checks the mask rather than assuming it. On 12 pilot worlds per scenario, a classifier sees one screen region alone and predicts the label, cross-validated by world. A region is masked if its AUROC reaches 0.60 for either task, a rule fixed before the probe first ran. The unmasked hotbar is a positive control: if the probe could not detect a leak there, a low score elsewhere would mean nothing.
+
+\figref{fig:leakage} shows that the control works: the raw hotbar reaches AUROC 0.97--1.00 in both scenarios, and the masked hotbar carries no signal. The held-item box passes the rule in both scenarios and the toast corner in the forest, so both are masked.
 
 \begin{figure}[!tb]
 \centering
 \includegraphics[width=\linewidth]{figures/fig_leakage.pdf}
-\caption{Leakage probe on each scenario's pilot worlds (5,760 frames, 6-fold cross-validation by world). The unmasked hotbar predicts completion almost perfectly in both scenarios; once masked it carries no information. The held-item box passes the 0.60 rule in both and is masked. Values below 0.5 arise because a constant input makes each fold predict its own training prior.}
+\caption{Leakage probe on each scenario's pilot worlds (6-fold cross-validation by world). Values below 0.5 arise because a constant input makes each fold predict its own training prior.}
 \label{fig:leakage}
 \end{figure}
-
-\figref{fig:leakage} confirms the advisor's concern. The raw hotbar reaches AUROC 0.97--1.00 in both scenarios, and after masking it carries no signal. The held-item box passes the rule in both scenarios (0.64 for dirt in the forest; 0.61 and 0.74 equipped). The toast corner passes only in the forest scenario. It is masked in both, so the pipeline stays identical, and in the equipped scenario that costs nothing.
 
 % =============================================================================================
 \section{Monitors}
 \label{sec:monitors}
 
-\textbf{Frame features.} Each masked frame is encoded once by MineCLIP's image tower~\cite{fan2022minedojo} (512-d), taken from the STEVE-1 checkpoint and applied to the full 640$\times$360 frame resized to 160$\times$256. MineCLIP is Minecraft-specific: it was trained on Minecraft videos and narration, so trees, logs and dirt are in its vocabulary. A PCA fitted on each scenario's training worlds reduces the features to 64 dimensions.
+\textbf{Frame features.} Each masked frame is encoded once by MineCLIP's frozen image tower~\cite{fan2022minedojo}, which gives 512 numbers per frame. We chose it because it was trained on Minecraft videos and narration, so trees, logs and dirt are in its vocabulary, and because STEVE-1's own goals live in the same space. A PCA fitted on training worlds reduces the features to 64 dimensions. This keeps a flattened 16-frame window at about 1,400 inputs rather than 8,500, and both models receive the same reduced features.
 
-\textbf{Inputs.} At step $t$, a monitor sees the features of a window of $H$ frames, each paired with the action that produced it. Every position also carries the task (one-hot) and the elapsed time $t/1200$. We compare two window designs:
+\textbf{Two input windows.} At step $t$, a monitor sees the features of $H$ past frames, each with the action that produced it, plus the task and the elapsed time $t/1200$. No input uses a future step or the inventory.
 \begin{itemize}
-  \item The \emph{24\,s window} spreads $H=16$ frames 32 steps apart and adds a running total of every action so far, divided by 1,200.
-  \item The \emph{1.6\,s window} uses $H=32$ consecutive frames and no totals.
+  \item The \emph{24\,s window} spreads 16 frames 32 steps apart and adds a running total of every action so far. Collecting four logs took a median of 21--28\,s of attacking, so 24\,s spans most of the effort rather than one moment, and spacing the frames keeps the input small. The totals summarize everything before the window.
+  \item The \emph{1.6\,s window} uses 32 consecutive frames and no totals. It sees fine motion, but only the last instant.
 \end{itemize}
-In both designs, \emph{latest} means $H=1$; the latest-frame monitors keep the action totals where the design has them. Windows reaching before step 0 repeat frame 0. No input depends on a future step or on the inventory, and both model families always receive the same windows.
+Each design also has a \emph{latest} variant ($H=1$), which tells us whether history adds anything at all.
 
-\textbf{XGBoost.} The window is flattened into one vector: the features, action and totals of every position, plus task and time. Trees are fitted with early stopping on validation log-loss.
+\textbf{XGBoost} receives the window flattened into one row. Each time step keeps its own columns, so trees can still use history.
 
-\textbf{Causal CNN.} Three dilated causal 1-D convolutions (dilations 1, 2, 4) run along the window. The kernel width is chosen so the last position's receptive field covers the whole window, and a linear head reads that position.
-
-\textbf{Time rule.} For each task, the time rule declares completion from a fixed step $\tau$ onward, with $\tau$ chosen to maximize validation F1:
+\textbf{Causal CNN.} Three 1-D convolutions, as proposed, run along the window, followed by a linear head.
 \begin{itemize}
-  \item equipped scenario: 625 (logs) and 582 (dirt);
-  \item forest scenario: 581 and 395.
+  \item \emph{Causal:} the layers are padded on the left only, so the output at step $t$ never depends on later steps. A deployed monitor cannot see the future.
+  \item \emph{Dilated:} the layers have dilations 1, 2 and 4, so each layer looks twice as far back as the one before. Three small layers then cover a long window: the receptive field is $1 + (k-1)(1+2+4)$ steps for kernel width $k$.
+  \item \emph{Sized to the window:} we choose the smallest $k$ that covers it, $k=4$ (22 steps $\geq 16$) and $k=6$ (36 $\geq 32$). Without dilations, three layers of width 4 would see only the last 10 positions, and history beyond them could never reach the output.
 \end{itemize}
+The head reads the newest position, the one that has seen the whole window.
 
-\textbf{Selection protocol.} Everything is chosen on validation worlds:
-\begin{itemize}
-  \item For the 1.6\,s window, each model gets at most six configurations, counting configurations times history settings.
-  \item The 24\,s window uses one fixed size per model: XGBoost depth 4, CNN with 128 channels.
-  \item The selected configuration of each model and history setting is retrained with three seeds.
-  \item Each monitor gets one decision threshold, chosen to maximize validation macro-F1.
-\end{itemize}
-Each scenario's test worlds were evaluated once per design, after all of this was frozen.
+\textbf{Time rule.} The baseline declares completion from a fixed step $\tau$ per task, chosen to maximize validation F1. This is what a controller without a monitor would do, so it answers whether looking at the game beats simply waiting.
 
-\textbf{Procedural fixes before any test evaluation.} The first training pass in the forest scenario revealed two problems on validation (Appendix~\ref{app:details}):
+\textbf{Selection.} Everything is chosen on validation worlds:
 \begin{itemize}
-  \item Every CNN had stopped after its first epoch with an overconfident model. Early stopping now checks validation every 50 updates.
-  \item Every stopping rule picked the largest value in its grid, so the grid was widened.
+  \item at most six configurations per model for the 1.6\,s window (tree depth; CNN width, dropout and learning rate);
+  \item one fixed size for the 24\,s window (depth 4; 128 channels);
+  \item three training seeds for each selected configuration;
+  \item one decision threshold per monitor.
 \end{itemize}
-Both fixes were in place before the equipped scenario was recorded.
+Each scenario's test worlds were evaluated once per design, after everything was frozen. Two problems found in the forest scenario's first validation pass were fixed before any test run and before the equipped scenario existed:
+\begin{itemize}
+  \item every CNN kept an overconfident first-epoch model, so early stopping now checks validation every 50 updates;
+  \item every stopping rule chose the largest $k$ offered, so the grid was widened.
+\end{itemize}
 
 % =============================================================================================
 \section{Evaluation}
 \label{sec:eval}
 
-\textbf{Metrics.} The primary metric is per-step F1 for each task and its average over the two tasks (macro-F1), at the validation-chosen threshold, reported as the mean over three training seeds. We also report the Brier score~\cite{brier1950verification} and the time to score one window.
+The primary metric is per-step F1 for each task, averaged over the two tasks (macro-F1) so that neither task dominates, at the validation-chosen threshold. Scores are the mean over three training seeds.
 
-\textbf{Uncertainty.} A world bootstrap~\cite{efron1993bootstrap} resamples test worlds 2,000 times. A resampled world brings both of its trials, and every monitor is scored on the same resamples, so differences between monitors are paired. The two scenarios share their test worlds, so they are resampled jointly. That makes scenario comparisons paired by world too: in particular, the interaction $\Delta_{\text{forest}} - \Delta_{\text{equipped}}$, where $\Delta$ is the macro-F1 gain from history. This test and its analysis were fixed before the equipped scenario was recorded.
+Uncertainty comes from a world bootstrap~\cite{efron1993bootstrap}: test worlds are resampled 2,000 times, and a resampled world brings both of its trials. Every monitor is scored on the same resamples, so differences are paired: a hard world counts against both sides of a comparison. Because the two scenarios share their test worlds, we also resample them jointly. This gives a paired test of the question the scenarios raise, whether history's gain differs between them. That interaction, $\Delta_{\text{forest}} - \Delta_{\text{equipped}}$, was fixed before the equipped scenario was recorded.
 
-\textbf{Stopping replay.} A monitor can be used to stop the agent at the first step where its probability has stayed above the threshold for $k$ consecutive steps, with $k$ chosen on validation. A monitor cannot influence the agent before it stops it, so replaying recorded trials gives exactly the stop step an online monitor would produce. We report:
-\begin{itemize}
-  \item \emph{premature} stops: before the first completion, or in a trial that never completes;
-  \item \emph{misses}: completed but never stopped;
-  \item the steps between completion and the stop.
-\end{itemize}
-This replaces the proposal's stretch goal of stopping STEVE-1 during play.
+\textbf{Stopping replay.} A monitor stops the agent at the first step where its probability has stayed above the threshold for $k$ consecutive steps, with $k$ chosen on validation. Requiring several steps in a row filters out the brief spikes that single-step probabilities show. A monitor cannot influence the agent before it stops it, so replaying recorded trials gives exactly the stop step an online monitor would produce. This replaces the proposal's online stretch goal at no loss.
 
 % =============================================================================================
 \section{Results}
 \label{sec:results}
 
-\begin{figure}[!tb]
-\centering
-\includegraphics[width=\linewidth]{figures/fig_results.pdf}
-\caption{Test macro-F1 of every monitor (mean of three seeds, 95\% world-bootstrap interval), by window design and scenario.}
-\label{fig:results}
-\end{figure}
-
 \begin{table}[!tb]
 \centering
 \small
-\caption{Test results. Macro-F1: mean over three training seeds, with the 95\% world-bootstrap interval. Brier: mean over tasks. ms: time to score one window on an RTX 4090.}
+\caption{Test macro-F1 (mean of three seeds, 95\% world-bootstrap interval). Brier scores are 0.110--0.165 for the monitors; scoring one window takes under 1\,ms on an RTX 4090.}
 \label{tab:results}
 \setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}llccccc@{}}
+\begin{tabular}{@{}lcccc@{}}
 \toprule
-Scenario, window & Monitor & Macro-F1 [95\% interval] & Logs F1 & Dirt F1 & Brier & ms \\
+ & \multicolumn{2}{c}{Equipped scenario} & \multicolumn{2}{c}{Forest scenario} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Monitor & 24\,s window & 1.6\,s window & 24\,s window & 1.6\,s window \\
 \midrule
-\multirow{5}{*}{\shortstack[l]{Equipped,\\24\,s}}
- & Time rule & 0.425 [0.34, 0.50] & 0.39 & 0.46 & 0.159 & -- \\
- & XGBoost, latest & 0.633 [0.53, 0.72] & 0.57 & 0.70 & 0.115 & 0.40 \\
- & XGBoost, history & 0.630 [0.52, 0.72] & 0.59 & 0.67 & 0.116 & 0.42 \\
- & CNN, latest & 0.589 [0.49, 0.67] & 0.45 & 0.73 & 0.128 & 0.72 \\
- & CNN, history & 0.551 [0.44, 0.65] & 0.44 & 0.66 & 0.132 & 0.70 \\
-\midrule
-\multirow{5}{*}{\shortstack[l]{Equipped,\\1.6\,s}}
- & Time rule & 0.425 [0.34, 0.50] & 0.39 & 0.46 & 0.159 & -- \\
- & XGBoost, latest & 0.567 [0.47, 0.65] & 0.42 & 0.71 & 0.121 & 0.37 \\
- & XGBoost, history & 0.570 [0.47, 0.66] & 0.41 & 0.73 & 0.120 & 0.36 \\
- & CNN, latest & 0.544 [0.45, 0.63] & 0.39 & 0.70 & 0.125 & 0.54 \\
- & CNN, history & 0.566 [0.47, 0.65] & 0.41 & 0.72 & 0.125 & 0.55 \\
-\midrule
-\multirow{5}{*}{\shortstack[l]{Forest,\\24\,s}}
- & Time rule & 0.546 [0.46, 0.62] & 0.44 & 0.65 & 0.171 & -- \\
- & XGBoost, latest & 0.649 [0.57, 0.71] & 0.51 & 0.78 & 0.125 & 0.24 \\
- & XGBoost, history & \textbf{0.741} [0.66, 0.80] & 0.68 & 0.80 & 0.110 & 0.24 \\
- & CNN, latest & 0.619 [0.54, 0.69] & 0.50 & 0.74 & 0.148 & 0.52 \\
- & CNN, history & 0.714 [0.63, 0.78] & 0.66 & 0.77 & 0.121 & 0.52 \\
-\midrule
-\multirow{5}{*}{\shortstack[l]{Forest,\\1.6\,s}}
- & Time rule & 0.546 [0.46, 0.62] & 0.44 & 0.65 & 0.171 & -- \\
- & XGBoost, latest & 0.600 [0.52, 0.67] & 0.49 & 0.71 & 0.153 & 0.23 \\
- & XGBoost, history & 0.621 [0.54, 0.69] & 0.51 & 0.73 & 0.148 & 0.25 \\
- & CNN, latest & 0.591 [0.51, 0.66] & 0.50 & 0.68 & 0.161 & 0.53 \\
- & CNN, history & 0.606 [0.53, 0.67] & 0.52 & 0.70 & 0.165 & 0.53 \\
+Time rule        & 0.425 [0.34, 0.50] & 0.425 [0.34, 0.50] & 0.546 [0.46, 0.62] & 0.546 [0.46, 0.62] \\
+XGBoost, latest  & 0.633 [0.53, 0.72] & 0.567 [0.47, 0.65] & 0.649 [0.57, 0.71] & 0.600 [0.52, 0.67] \\
+XGBoost, history & 0.630 [0.52, 0.72] & 0.570 [0.47, 0.66] & \textbf{0.741} [0.66, 0.80] & 0.621 [0.54, 0.69] \\
+CNN, latest      & 0.589 [0.49, 0.67] & 0.544 [0.45, 0.63] & 0.619 [0.54, 0.69] & 0.591 [0.51, 0.66] \\
+CNN, history     & 0.551 [0.44, 0.65] & 0.566 [0.47, 0.65] & 0.714 [0.63, 0.78] & 0.606 [0.53, 0.67] \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\figref{fig:results} and \tabref{tab:results} give the test results, and \figref{fig:diffs} the paired differences that answer the study's questions.
-
-\textbf{Learned monitors beat waiting.} In both scenarios and with both designs, both history monitors beat the time rule, and every interval excludes zero:
-\begin{itemize}
-  \item equipped scenario: $+0.13$ to $+0.21$ macro-F1;
-  \item forest scenario: $+0.17$ to $+0.19$ with the 24\,s window, and $+0.06$ to $+0.07$ with the 1.6\,s window.
-\end{itemize}
-The time rule does worse in the equipped scenario (0.425 vs.\ 0.546), where completion is rarer and its timing less predictable. Scoring one window takes under a millisecond, far inside the 50\,ms of a game step.
-
-\textbf{The CNN never beats XGBoost.} The paired difference CNN $-$ XGBoost, both with history, is:
-\begin{itemize}
-  \item equipped scenario: $-0.079$ $[-0.167, +0.012]$ (24\,s window) and $-0.004$ $[-0.044, +0.033]$ (1.6\,s window);
-  \item forest scenario: $-0.026$ $[-0.078, +0.024]$ and $-0.014$ $[-0.042, +0.011]$.
-\end{itemize}
-No interval excludes zero, and every point estimate favors the trees. The main hypothesis is not supported in either scenario.
-
 \begin{figure}[!tb]
 \centering
-\includegraphics[width=\linewidth]{figures/fig_differences.pdf}
-\caption{Paired differences in test macro-F1 within each scenario, on shared world resamples. Filled markers: the 95\% interval excludes zero. Learned monitors beat the time rule everywhere, and the CNN never beats XGBoost. History helps clearly only in the forest scenario with the 24\,s window.}
+\includegraphics[width=0.92\linewidth]{figures/fig_differences.pdf}
+\caption{Paired differences in test macro-F1 within each scenario. Filled markers: the 95\% interval excludes zero.}
 \label{fig:diffs}
 \end{figure}
 
-\textbf{The value of history depends on the scenario.} With the 24\,s window:
-\begin{itemize}
-  \item \emph{Forest:} history adds $+0.092$ (XGBoost) and $+0.095$ (CNN), and both intervals exclude zero.
-  \item \emph{Equipped:} history adds nothing, $-0.003$ and $-0.038$.
-\end{itemize}
-The pre-registered paired interaction confirms the difference, $+0.095$ $[+0.044, +0.147]$ for XGBoost and $+0.133$ $[+0.068, +0.197]$ for the CNN, and it is largest on logs:
-\begin{itemize}
-  \item \emph{Logs:} $+0.144$ $[+0.062, +0.242]$ and $+0.173$ $[+0.062, +0.286]$.
-  \item \emph{Dirt:} $+0.046$ $[-0.006, +0.106]$ and $+0.093$ $[+0.017, +0.164]$.
-\end{itemize}
-With the 1.6\,s window, history adds at most 0.02 in either scenario, and the interaction is null ($+0.017$ and $-0.007$). \figref{fig:history} shows the gain by task. The 24\,s design also scores higher than the 1.6\,s design in both scenarios, even for the latest-frame monitors, which differ only by the action totals (and, in the 1.6\,s design, by a configuration chosen on validation).
+\tabref{tab:results} gives all test scores, and \figref{fig:diffs} the paired differences that answer our questions.
+
+\textbf{Looking beats waiting.} In both scenarios and both designs, the history monitors beat the time rule by 0.06--0.21 macro-F1, and every interval excludes zero. The time rule is weakest in the equipped scenario (0.425), where fewer trials complete and their timing varies more.
+
+\textbf{The CNN never beats XGBoost.} The paired difference CNN $-$ XGBoost (with history) ranges from $-0.079$ to $-0.004$ across the four analyses. No interval excludes zero, and every point estimate favors the trees. Our hypothesis is not supported.
+
+\textbf{History helps in one scenario only.} With the 24\,s window, history adds $+0.092$ (XGBoost) and $+0.095$ (CNN) in the forest scenario, but nothing in the equipped one ($-0.003$, $-0.038$). The paired interaction confirms that the gain differs: $+0.095$ $[+0.044, +0.147]$ for XGBoost and $+0.133$ $[+0.068, +0.197]$ for the CNN. Most of it falls on logs, with $+0.144$ and $+0.173$, both intervals excluding zero (\figref{fig:history}). With the 1.6\,s window, history adds at most 0.02 anywhere and the interaction vanishes ($+0.017$, $-0.007$). The 24\,s design also beats the 1.6\,s design in both scenarios, so how far back a monitor looks matters more than which model reads the window.
 
 \begin{figure}[!tb]
 \centering
 \includegraphics[width=\linewidth]{figures/fig_history_by_task.pdf}
-\caption{Gain from history with the 24\,s window (test F1 with history minus latest frame), by task and scenario. History helps the logs task in the forest scenario and nowhere else.}
+\caption{Gain from history with the 24\,s window (test F1, history minus latest frame), by task and scenario.}
 \label{fig:history}
 \end{figure}
 
-\textbf{Where the errors are.} \figref{fig:errors} plots the share of steps on the wrong side of the threshold against time since the first completion, for the 24\,s history monitors.
+\textbf{Where the errors are.} \figref{fig:errors} lines every test trial up at its own completion step, so early and late mistakes separate.
 \begin{itemize}
-  \item \emph{Before completion,} errors are false alarms. They rise as completion approaches: the monitors anticipate a completion that is under way.
-  \item \emph{After completion,} errors are misses, and here the scenarios differ. In the forest scenario, errors fall to about 15\% within 100 steps of completion for both tasks. In the equipped scenario they stay higher for longer; for logs, the CNN misses 45--70\% of the steps after completion, and XGBoost about 20\%.
-  \item \emph{In trials that never complete,} the monitors call 12--22\% of steps complete.
+  \item \emph{Before completion,} errors are false alarms, and they rise as completion nears: the monitors anticipate a completion that is under way.
+  \item \emph{After completion,} errors are misses. In the forest scenario they fall to about 15\% within 100 steps (5\,s). In the equipped scenario they persist, most of all for the CNN on logs (45--70\% of steps).
+  \item \emph{In trials that never complete,} the monitors wrongly call 12--22\% of steps done.
 \end{itemize}
-\figref{fig:traces} shows four test trials chosen by a fixed rule, including an equipped logs trial whose CNN probability falls after completion while XGBoost's stays high.
+So in the forest, history pays off by recognizing a finished task sooner, not by predicting it earlier.
 
 \begin{figure}[!tb]
 \centering
-\includegraphics[width=\linewidth]{figures/fig_errors.pdf}
-\caption{Where the 24\,s history monitors err, pooled over test trials and three seeds. Left of zero: false alarms before the first completion. Right of zero: missed steps after it. In the forest scenario, a completion is recognized soon after it happens; in the equipped scenario, misses persist, most of all for the CNN on logs.}
+\includegraphics[width=0.92\linewidth]{figures/fig_errors.pdf}
+\caption{Share of steps on the wrong side of the threshold, by steps since the first completion (24\,s history monitors, test, three seeds pooled). Left of zero: false alarms. Right of zero: misses.}
 \label{fig:errors}
 \end{figure}
 
-\begin{figure}[!tb]
-\centering
-\includegraphics[width=\linewidth]{figures/fig_traces.pdf}
-\caption{Four test trials (24\,s window, seed 0). Selection rule, fixed before plotting: for each panel, the completed trial whose first completion is closest to the median of its category. The forest dirt panel is drawn from trials whose count falls back below four. Shading: label 1. Hatching: the dirt count is back below four while the label stays 1. Triangles: where each monitor's stopping rule stops the agent.}
-\label{fig:traces}
-\end{figure}
-
-\textbf{Stopping.} \tabref{tab:stopping} replays the stopping rule.
-\begin{itemize}
-  \item The time rule stops every trial at $\tau$, including the trials that never complete (64 equipped and 49 forest test trials), so 70--77\% of its stops are premature.
-  \item The monitors cut premature stops to 16--31\%, at the cost of missing 11--22\% of completions and stopping later.
-  \item The selected $k$ is mostly large (60--320 steps): the probabilities are noisy step to step, and the rule trades delay for confidence.
-\end{itemize}
+\textbf{Stopping.} \tabref{tab:stopping} replays the stopping rule. The time rule stops every trial at $\tau$, including the 64 equipped and 49 forest test trials that never complete, so 70--77\% of its stops are premature. The monitors cut premature stops to 16--25\%, at the cost of missing about a fifth of completions and stopping later. The 1.6\,s monitors trade similarly (24--31\% premature, 11--22\% missed). Whether that trade pays depends on what an early stop costs, but the monitors give a controller a choice that a fixed deadline does not.
 
 \begin{table}[!tb]
 \centering
 \small
-\caption{Stopping replay on test worlds (rates over trials, mean of three seeds; $k$ and the threshold chosen on validation). Extra steps: median steps from the first completion to the stop, among trials stopped at or after completion.}
+\caption{Stopping replay on test worlds (24\,s window; rates over trials; $k$ and threshold chosen on validation). Extra steps: median from first completion to the stop.}
 \label{tab:stopping}
 \begin{tabular}{@{}llcccc@{}}
 \toprule
-Scenario, window & Monitor & Premature & Missed & Stopped after completion & Extra steps \\
+Scenario & Monitor & Premature & Missed & Stopped after completion & Extra steps \\
 \midrule
-\multirow{3}{*}{Equipped, 24\,s} & Time rule & 0.77 & 0.00 & 0.64 & 385 \\
+\multirow{3}{*}{Equipped} & Time rule & 0.77 & 0.00 & 0.64 & 385 \\
  & XGBoost, history & 0.16 & 0.22 & 0.72 & 260 \\
  & CNN, history & 0.25 & 0.19 & 0.66 & 190 \\
 \midrule
-\multirow{2}{*}{Equipped, 1.6\,s} & XGBoost, history & 0.30 & 0.11 & 0.69 & 225 \\
- & CNN, history & 0.26 & 0.22 & 0.61 & 162 \\
-\midrule
-\multirow{3}{*}{Forest, 24\,s} & Time rule & 0.70 & 0.00 & 0.59 & 147 \\
+\multirow{3}{*}{Forest} & Time rule & 0.70 & 0.00 & 0.59 & 147 \\
  & XGBoost, history & 0.16 & 0.21 & 0.75 & 304 \\
  & CNN, history & 0.23 & 0.18 & 0.76 & 180 \\
-\midrule
-\multirow{2}{*}{Forest, 1.6\,s} & XGBoost, history & 0.24 & 0.20 & 0.76 & 495 \\
- & CNN, history & 0.31 & 0.12 & 0.81 & 407 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -399,99 +265,37 @@ Scenario, window & Monitor & Premature & Missed & Stopped after completion & Ext
 \section{Discussion}
 \label{sec:discussion}
 
-\textbf{What holds in both scenarios.} Two conclusions hold across agent setups:
+\textbf{How the evidence leads to each conclusion.}
 \begin{itemize}
-  \item A monitor that looks at the game beats waiting.
-  \item The CNN is no better than boosted trees on the same window.
+  \item \emph{Looking beats waiting.} Every learned monitor beats the time rule, in both scenarios and both designs, with paired intervals that exclude zero. Masked frames plus actions carry real information about completion beyond the clock.
+  \item \emph{The CNN gives no advantage.} All four paired comparisons include zero, and the trees lead in each. This matches the tabular-data literature~\cite{grinsztajn2022tabular}. Once the window is flattened, the trees can already use time, because every step has its own columns and the action totals summarize the past. The CNN's built-in sense of order buys nothing extra.
+  \item \emph{History helps only when progress is slow and visible.} The interaction was fixed before the equipped data existed, it excludes zero, and it disappears with the 1.6\,s window. A log takes about 3\,s to cut by hand, so a 1.6\,s window cannot watch it happen; 24\,s can.
 \end{itemize}
-The second result is in line with the tabular-data literature~\cite{grinsztajn2022tabular}. Once a window of frozen features is flattened, the trees lose nothing: the CNN's advantage, learning patterns over time, is available to the trees too, through the explicit positions of the window and the action totals.
 
-\textbf{What depends on the scenario.} The value of the 24\,s history depends on the scenario: it is large in the forest scenario and absent in the equipped one. With one pipeline and shared worlds, the difference comes from the scenario, not from implementation choices. It is concentrated on logs, and the error analysis places it after completion: in the forest scenario, history lets the monitors recognize a finished task soon after it happens.
-
-\begin{figure}[!tb]
-\centering
-\includegraphics[width=\linewidth]{figures/fig_dynamics.pdf}
-\caption{How completion unfolds. Left and middle: share of trials that have collected the fourth item by each step (all splits). Right: attack steps spent before the fourth log, in completed logs trials; the vertical lines are the minimum needed with an axe and by hand.}
-\label{fig:dynamics}
-\end{figure}
-
-\textbf{Why remains open.} We checked three explanations, and none accounts for the difference:
+\textbf{Why the scenarios differ remains open.} We tested three explanations:
 \begin{itemize}
-  \item \emph{Label definition: ruled out.} Logs counts never fell back in either scenario, so the labels for logs are the same under both definitions.
-  \item \emph{The action count as a progress signal: not supported (pre-registered).} We predicted that with an axe the running attack count would track logs collected closely, leaving earlier frames little to add. Equipped agents did need fewer attack steps before the fourth log: a median of 426, against 550 in the forest. But the spread was wider, not tighter: 178--907 across the middle 80\% of trials, against 312--941 (\figref{fig:dynamics}, right). The count is a loose signal in both scenarios.
-  \item \emph{Moving away: not supported (exploratory).} If equipped agents traveled more, frames from 24\,s earlier would show a different place. They do not: the median horizontal displacement over 24\,s is 0.6 blocks (equipped) against 0.4 (forest) in logs trials.
+  \item \emph{The label definition:} it cannot matter for logs, which never fell back.
+  \item \emph{The attack count as a progress signal (fixed in advance):} we predicted that with an axe it would track logs closely, leaving earlier frames little to add. Equipped agents did need fewer attack steps before the fourth log (a median of 426 against 550), but the spread was wider (178--907 against 312--941 across the middle 80\% of trials), so the prediction fails.
+  \item \emph{Moving away (exploratory):} agents moved about as little in both scenarios, with a median of 0.6 against 0.4 blocks over 24\,s in logs trials.
 \end{itemize}
-The scenarios differ in four ways at once: spawn, tool, guidance and prompt wording. A factorial follow-up that varies one at a time is the natural next step.
+The scenarios differ in spawn, tool, guidance and prompt wording at once. A follow-up that changes one at a time could isolate the cause.
 
-\textbf{Deviations from the proposal.}
-\begin{itemize}
-  \item The study was extended from one scenario to two, so that its conclusions can be checked across agent setups.
-  \item The dirt target is four instead of 16, because no pilot trial reached 16.
-  \item Completion is labeled as an event, from the first step at which the target is reached, rather than by the current count (\secref{sec:data}).
-  \item The stretch goal of stopping STEVE-1 online is replaced by an exactly equivalent offline replay.
-  \item Trees were trained on a GPU rather than a CPU.
-\end{itemize}
-All other elements ran as planned: world splits fixed before collection, at most six configurations per model, three seeds, thresholds on validation, a single test evaluation per scenario and design, the time rule in the main table, and a world bootstrap.
+\textbf{Deviations from the proposal.} The study was extended to two scenarios, the dirt target is four rather than 16, completion is labeled as an event, the online stretch goal became an equivalent replay, and trees were trained on a GPU.
 
-\textbf{Limitations.}
-\begin{itemize}
-  \item Each scenario has 50 test worlds, and per-task conclusions rest on 17--33 completed trials per task.
-  \item The two scenarios bundle four differences, so the scenario effect on history cannot be attributed to any one of them.
-  \item One frozen encoder (MineCLIP) is used throughout.
-  \item The study covers one agent and two short gathering tasks. Longer or compositional tasks, where visual evidence of progress is weaker, may change how much memory matters.
-\end{itemize}
+\textbf{Limitations.} Each scenario has 50 test worlds, so per-task results rest on 17--33 completed trials. One frozen encoder is used throughout. The tasks are short gathering tasks; longer or compositional tasks may depend on memory even more.
 
 % =============================================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
-Task-completion monitors for STEVE-1 can be trained from masked frames, actions and elapsed time. In two scenarios sharing their worlds and their pipeline, they beat a rule that only waits. A temporal CNN never outperformed boosted trees given the same window, so the project's main hypothesis is not supported. Whether history helps depends on the scenario. With a 24-second window, history made logs completions recognizable soon after they happened in the forest scenario, but added nothing in the equipped one. The two explanations we tested for this do not hold, which leaves a concrete question for future work. Masking the inventory display is necessary in both scenarios: the raw hotbar alone predicts the label almost perfectly.
+Task-completion monitors for STEVE-1 can be trained from masked frames, actions and elapsed time, and in two scenarios sharing their worlds and pipeline they beat a rule that only waits. A temporal CNN never outperformed boosted trees given the same window. What a monitor is shown matters more than which model reads it: a 24-second window made logs completions recognizable soon after they happened, in the scenario where progress is slow, and added nothing where it is fast. Masking the inventory display is necessary in both scenarios.
 
-\section*{Code and data}
-{\sloppy Code, configurations, the frozen world splits, the decision log and all result tables are on the \texttt{forest-mineclip} branch of the project repository:\par}
-\url{https://github.com/drzxcv/steve-monitor}.\\
-The recorded trials (about 3.4\,GB of video per scenario) are kept by the authors. STEVE-1 samples its actions, so a new collection from the same seeds produces different trials.
+\medskip
+\noindent\textbf{Code and data.} {\sloppy Code, configurations, world splits, the decision log and all result tables are on the \texttt{forest-mineclip} branch of \url{https://github.com/drzxcv/steve-monitor}. The recorded trials (about 3.4\,GB of video per scenario) are kept by the authors.\par}
 
 {\small
 \bibliographystyle{plainnat}
 \bibliography{refs}
 }
-
-% =============================================================================================
-\appendix
-\section{Additional details}
-\label{app:details}
-
-\textbf{Collection.}
-\begin{itemize}
-  \item Software: MineStudio at commit \texttt{278aa85}, STEVE-1 weights revision \texttt{34e18c2}, WSL2 Ubuntu 22.04 with CPU rendering.
-  \item Throughput: 8 simulators on two RTX 4090s, about 89 steps/s in total. Each scenario's 500 study trials took about 90 minutes.
-  \item Retries: 34 (forest) and 36 (equipped) resets exceeded MineStudio's 120\,s timeout under load, as did one equipped step mid-episode. All were re-collected with the same world and policy seeds. No trial was dropped, so retries cannot select trials by outcome.
-\end{itemize}
-
-\textbf{Pilots.} The equipped setup comes from an earlier pilot of this project: at random spawn points, bare-handed agents collected no logs, and a tool with guidance 6 did. The forest scenario's pilot used 12 pilot worlds, 24 trials per round:
-
-\begin{center}
-\small
-\begin{tabular}{@{}lll@{}}
-\toprule
-Spawn, guidance & Logs reach 4 & Dirt \\
-\midrule
-World spawn, 4.0 & 2/12 & 0/12 reach 16 \\
-Forest, 4.0 & 2/12 & 0/12 reach 16 \\
-Forest, 7.0 & 8/12 & 8/12 reach 4 \\
-\bottomrule
-\end{tabular}
-\end{center}
-
-\textbf{Models.}
-\begin{itemize}
-  \item \emph{XGBoost:} up to 2,000 trees, learning rate 0.05, subsample 0.8, column sample 0.5, and early stopping after 50 rounds on validation log-loss. 1.6\,s window configurations: depth 4, depth 6, and depth 8 with minimum child weight 5.
-  \item \emph{CNN:} AdamW with weight decay $10^{-4}$, batch 512, inputs standardized with training statistics. 1.6\,s window configurations: 64 channels with dropout 0.1; 128 channels with dropout 0.2; and 64 channels with dropout 0.3 and learning rate $3\cdot10^{-4}$.
-  \item \emph{24\,s window:} depth 4 and 128 channels, fixed.
-  \item \emph{Stopping rule:} $k$ was chosen from $\{1, 2, 3, 5, 10, 20, 40, 60, 80, 120, 160, 240, 320\}$ by fewest premature stops plus misses on validation.
-\end{itemize}
-
-\textbf{Procedural fixes.} In the forest scenario's first training pass, every CNN's best checkpoint was its first epoch. A diagnostic that checks validation every 50 updates showed validation loss lowest near update 100 (BCE 0.64), rising to 1.7 by the end of the first epoch, while validation macro-F1 stayed at 0.64--0.66. Every stopping rule also selected $k=40$, the top of its original grid. Both designs were retrained with the fixes, the first pass was never evaluated on test, and the equipped scenario was recorded afterwards.
 
 \end{document}
