@@ -58,8 +58,9 @@ configs/            task protocol (tasks.yaml), monitor settings, the frozen wor
 src/steve_monitor/  package: labels, splits, data windows, monitors (models/), baselines, metrics, bootstrap, stopping replay
 scripts/            entry points: setup, collection, labels, leakage probe, features, training, evaluation, figures
 tests/              pytest suite (run `pytest` from the repo root)
-results/            tracked result tables and figures; main_study/ holds copies of the main study's tables
+results/            tracked result tables and figures; RESULTS.md summarizes them
 paper/              LaTeX report (main.tex, refs.bib, figures/); see paper/README.md
+presentation/       slide deck; build_slides_7_13.py rebuilds slides 7–13 into v14, slides 1–6 are copied unchanged
 docs/               proposal and plan
 data/, runs/        recordings, features and model runs (gitignored)
 ```

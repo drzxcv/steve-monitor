@@ -1,6 +1,6 @@
 # steve-monitor: notes for Claude sessions
 
-Course project: task-completion monitors (XGBoost vs. a small causal CNN) for STEVE-1 gameplay recorded with MineStudio. Read [docs/PLAN.md](docs/PLAN.md) first: schedule, decisions D1–D14, data contract. Record decision changes there with a date and reason. Target: Tue 2026-12-01.
+Course project: task-completion monitors (XGBoost vs. a small causal CNN) for STEVE-1 gameplay recorded with MineStudio. Read [docs/PLAN.md](docs/PLAN.md) first: schedule, decisions D1–D15, data contract. Record decision changes there with a date and reason. Target: Tue 2026-12-01.
 
 ## Branches and the study
 - This branch, `forest-mineclip`, holds the full study: one pipeline in two scenarios on the same 250 worlds (PLAN.md D15).
@@ -8,6 +8,7 @@ Course project: task-completion monitors (XGBoost vs. a small causal CNN) for ST
   - equipped: `data/equipped/`, runs `equipped_long` and `equipped_short`.
 - Chase's separate earlier pipeline lives on `main` and `masked-inputs-pilot` (package `mcmon`). The paper doesn't use it. The histories are unrelated: never merge or force-push across them without the team's decision.
 - `results/RESULTS.md` summarizes the results. `paper/` holds the LaTeX report, whose figures come from `scripts/make_paper_figures.py`. Build in `paper/` with `pdflatex main; bibtex main; pdflatex main; pdflatex main`, adding `--disable-installer` on MiKTeX so a missing package fails instead of downloading.
+- `presentation/` holds the course deck. Chase owns slides 1–6: never change them. Slides 7–13 come from `presentation/build_slides_7_13.py`, which copies `Forest_Research_Revised_v13.pptx` to `..._v14.pptx` and replaces only those slides and slide 11's chart (`make_slide_figures.py`). A rebuild overwrites v14, so change the script, not the .pptx. Talking points: `presentation/speaker_notes_slides_7-13.md`.
 
 ## Rules that protect the results
 - Monitor inputs are masked-frame features, past actions, task id and elapsed time only. Never inventory counts, unmasked HUD pixels or future steps.
